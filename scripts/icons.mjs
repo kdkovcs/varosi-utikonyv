@@ -1,0 +1,3 @@
+import { readFileSync } from 'node:fs'; import { chromium } from 'playwright-core';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] }), svg = readFileSync('public/icon.svg', 'utf8');
+for (const [n, s, m] of [['icon-180', 180, 0], ['icon-192', 192, 0], ['icon-512', 512, 0], ['icon-maskable', 512, 1]]) { const p = await b.newPage({ viewport: { width: s, height: s } }); await p.setContent(`<body style="margin:0;background:${m || s === 180 ? '#16302b' : 'transparent'}">${svg.replace('<svg', `<svg width="${s}" height="${s}"`)}</body>`); await p.screenshot({ path: `public/${n}.png`, omitBackground: true }); } await b.close();
