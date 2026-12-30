@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -14,5 +14,5 @@ const api = (): Plugin => ({
   },
 });
 /** Lista a service workernek, hogy a lusta modulok is elérhetők legyenek offline. */
-const assetList = (): Plugin => ({ name: 'asset-list', apply: 'build', writeBundle(o, b) { writeFileSync(`${o.dir}/assets-list.json`, JSON.stringify(Object.keys(b).filter((f) => /\.(js|css)$/.test(f) || /latin(-ext)?-.*woff2$/.test(f)).map((f) => `/${f}`))); } });
+const assetList = (): Plugin => ({ name: 'asset-list', apply: 'build', writeBundle(o) { writeFileSync(`${o.dir}/assets-list.json`, JSON.stringify(readdirSync(`${o.dir}/assets`).filter((f) => /\.(js|css)$/.test(f) || /latin(-ext)?-.*woff2$/.test(f)).map((f) => `/assets/${f}`))); } });
 export default defineConfig({ plugins: [react(), api(), assetList()], worker: { format: 'es' }, build: { target: 'es2022', chunkSizeWarningLimit: 1100, rollupOptions: { output: { manualChunks: (id) => (id.includes('maplibre-gl') ? 'map' : id.includes('opening_hours') || id.includes('i18next') ? 'hours' : undefined) } } } });
