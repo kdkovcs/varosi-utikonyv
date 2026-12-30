@@ -5,18 +5,27 @@ import { safeUrl } from './text.js';
 export interface El { type: 'node' | 'way' | 'relation'; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }
 /** Overpass-kiszolgálók sorrendben. Az overpass-api.de szándékosan hiányzik: az üzemeltető appok kiszolgálására nem ajánlja. */
 const HOSTS = (process.env.OVERPASS_URLS || 'https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter').split(',');
-export async function overpass(ql: string, timeout = 50000): Promise<El[]> {
-  let last: unknown;
-  for (const h of HOSTS) {
-    try {
-      await gate(h, 300);
-      const r = await getJson<any>(h, { service: 'OpenStreetMap (Overpass)', timeout, retries: 0, init: { method: 'POST', body: new URLSearchParams({ data: ql }) } });
-      if (r.remark && /error/i.test(r.remark) && !r.elements?.length) throw new UpstreamError('OpenStreetMap (Overpass)', 504, r.remark.slice(0, 120));
-      return r.elements as El[];
-    } catch (e) { last = e; }
-  }
-  throw last;
+const SVC = 'OpenStreetMap (Overpass)';
+/** Az első kiszolgáló kap előnyt; ha hibázik vagy lassú, a következő is elindul, és a gyorsabb válasz számít. */
+export async function overpass(ql: string, timeout = 28000, lead = 11000): Promise<El[]> {
+  const one = async (h: string) => {
+    await gate(h, 300);
+    const r = await getJson<any>(h, { service: SVC, timeout, retries: 0, init: { method: 'POST', body: new URLSearchParams({ data: ql }) } });
+    if (r.remark && /error/i.test(r.remark) && !r.elements?.length) throw new UpstreamError(SVC, 504, r.remark.slice(0, 120));
+    return r.elements as El[];
+  };
+  return new Promise((ok, bad) => {
+    let i = 0, live = 0, done = false; let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () => {
+      clearTimeout(timer); if (done || i >= HOSTS.length) return; const h = HOSTS[i++]; live++;
+      timer = setTimeout(next, lead);
+      one(h).then((r) => { if (!done) { done = true; clearTimeout(timer); ok(r); } }, (e) => { console.error(new URL(h).host, (e as Error).message); live--; if (done) return; if (i < HOSTS.length) next(); else if (!live) { done = true; clearTimeout(timer); bad(e); } });
+    };
+    next();
+  });
 }
+/** Téglalap a középpont körül: az Overpass ezt jóval gyorsabban szűri, mint a kör alakú (around) keresést. */
+const box = (r: number, lat: number, lon: number) => { const a = r / 111320, o = a / Math.max(0.2, Math.cos((lat * Math.PI) / 180)); return `(${[lat - a, lon - o, lat + a, lon + o].map((x) => x.toFixed(4)).join(',')})`; };
 const V = (t: Record<string, string>, ...k: string[]) => { for (const x of k) if (t[x]) return t[x]; return null; };
 export function address(t: Record<string, string>): string | null {
   if (t['addr:full']) return t['addr:full'];
@@ -77,7 +86,7 @@ export function toPlace(e: El, category: Category): Place | null {
     sources: [{ name: 'OpenStreetMap', url: `https://www.openstreetmap.org/${e.type}/${e.id}`, date: checked }], checked: today(),
   };
 }
-export const sightsQuery = (r: number, lat: number, lon: number) => { const a = `(around:${r},${lat},${lon})`; return `[out:json][timeout:45];(
+export const sightsQuery = (r: number, lat: number, lon: number) => { const a = box(r, lat, lon); return `[out:json][timeout:25];(
 nwr["tourism"~"^(museum|gallery|viewpoint|zoo|aquarium|theme_park|attraction)$"]["name"]${a};
 nwr["historic"]["wikidata"]["name"]${a};
 nwr["amenity"="place_of_worship"]["wikidata"]["name"]${a};
@@ -90,20 +99,20 @@ nwr["building"]["wikidata"]["architect"]["name"]${a};
 nwr["natural"~"^(beach|peak|cave_entrance|hot_spring)$"]["wikidata"]["name"]${a};
 way["highway"="pedestrian"]["wikidata"]["name"]${a};
 );out tags center 5000;`; };
-export const foodQuery = (r: number, lat: number, lon: number) => { const a = `(around:${r},${lat},${lon})`; return `[out:json][timeout:45];(
+export const foodQuery = (r: number, lat: number, lon: number) => { const a = box(r, lat, lon); return `[out:json][timeout:25];(
 nwr["amenity"~"^(restaurant|cafe|fast_food|ice_cream)$"]["name"]["opening_hours"]["website"]${a};
 nwr["amenity"~"^(restaurant|cafe|bar|pub)$"]["name"]["wikidata"]${a};
 nwr["amenity"="restaurant"]["name"]["cuisine"~"regional|local"]${a};
 nwr["amenity"~"^(restaurant|cafe|fast_food)$"]["name"]["diet:vegan"~"^(yes|only)$"]["opening_hours"]${a};
 nwr["shop"~"^(bakery|pastry|confectionery)$"]["name"]["opening_hours"]${a};
 );out tags center 3000;`; };
-export const shopQuery = (r: number, lat: number, lon: number) => { const a = `(around:${r},${lat},${lon})`; return `[out:json][timeout:45];(
+export const shopQuery = (r: number, lat: number, lon: number) => { const a = box(r, lat, lon); return `[out:json][timeout:25];(
 nwr["shop"~"^(gift|craft|art|jewelry|pottery|chocolate|deli|cheese|wine|spices|tea|leather|antiques|glass|porcelain|crafts|farm)$"]["name"]["opening_hours"]${a};
 nwr["craft"~"^(pottery|jeweller|glassblower|basket_maker|handicraft|bookbinder|leather|goldsmith|distillery|winery|brewery|weaver|embroiderer|shoemaker|luthier|confectionery)$"]["name"]${a};
 nwr["amenity"="marketplace"]["name"]${a};
 );out tags center 1200;`; };
-export const transportQuery = (lat: number, lon: number) => `[out:json][timeout:45];
-(rel["type"="route"]["route"~"^(subway|tram|light_rail|monorail|trolleybus|ferry|funicular|bus)$"]["ref"](around:4000,${lat},${lon}););out tags 2500;
-(nwr["railway"="station"]["name"](around:9000,${lat},${lon});nwr["amenity"="bus_station"]["name"](around:9000,${lat},${lon}););out tags center 400;
-nwr["aeroway"="aerodrome"]["iata"](around:70000,${lat},${lon});out tags center 12;`;
-export const stopsQuery = (lat: number, lon: number) => `[out:json][timeout:20];(node["highway"="bus_stop"]["name"](around:700,${lat},${lon});node["railway"~"^(tram_stop|station|subway_entrance)$"]["name"](around:700,${lat},${lon}););out tags 200;`;
+export const transportQuery = (lat: number, lon: number) => `[out:json][timeout:25];
+(rel["type"="route"]["route"~"^(subway|tram|light_rail|monorail|trolleybus|ferry|funicular|bus)$"]["ref"]${box(4000, lat, lon)};);out tags 2500;
+(nwr["railway"="station"]["name"]${box(9000, lat, lon)};nwr["amenity"="bus_station"]["name"]${box(9000, lat, lon)};);out tags center 400;
+nwr["aeroway"="aerodrome"]["iata"]${box(70000, lat, lon)};out tags center 12;`;
+export const stopsQuery = (lat: number, lon: number) => `[out:json][timeout:20];(node["highway"="bus_stop"]["name"]${box(700, lat, lon)};node["railway"~"^(tram_stop|station|subway_entrance)$"]["name"]${box(700, lat, lon)};);out tags 200;`;

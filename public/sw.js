@@ -17,6 +17,6 @@ self.addEventListener('fetch', (e) => {
     if (e.request.mode === 'navigate') return e.respondWith(net(e.request, SHELL, '/'));
     if (u.pathname.startsWith('/assets/')) return e.respondWith(first(e.request, SHELL, 500)); return e.respondWith(net(e.request, SHELL));
   }
-  if (u.hostname === 'upload.wikimedia.org') return e.respondWith(first(e.request, IMG, 400));
+  if (/^(upload|thumb)\.wikimedia\.org$/.test(u.hostname)) return e.respondWith(first(e.request, IMG, 400));
   if (u.hostname === 'tiles.openfreemap.org') return e.respondWith(first(e.request, TILE, 700));
 });

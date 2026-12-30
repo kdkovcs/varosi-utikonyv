@@ -12,10 +12,10 @@ export interface DataMap { city: City; sights: Place[]; food: Place[]; shops: Pl
 export type Key = keyof DataMap;
 export const KEYS: Key[] = ['city', 'sights', 'food', 'specialties', 'shops', 'transport', 'programs'];
 export const KEY_LABEL: Record<Key, string> = { city: 'Városismertető', sights: 'Nevezetességek', food: 'Éttermek és kávézók', specialties: 'Helyi különlegességek', shops: 'Üzletek és piacok', transport: 'Közlekedés', programs: 'Programok' };
-export interface Entry<T> { status: 'idle' | 'loading' | 'ready' | 'error'; data: T | null; at: number; hu: boolean; error: string | null; translating: boolean }
+export interface Entry<T> { status: 'idle' | 'loading' | 'ready' | 'error'; data: T | null; at: number; hu: boolean; error: string | null; translating: boolean; warnings: string[] }
 type Data = { [K in Key]: Entry<DataMap[K]> };
 interface State { ready: boolean; q: string | null; cities: Record<string, CityState>; data: Data; config: Config; online: boolean; toast: string | null }
-const none = (): Entry<any> => ({ status: 'idle', data: null, at: 0, hu: false, error: null, translating: false });
+const none = (): Entry<any> => ({ status: 'idle', data: null, at: 0, hu: false, error: null, translating: false, warnings: [] });
 const empty = () => Object.fromEntries(KEYS.map((k) => [k, none()])) as unknown as Data;
 let state: State = { ready: false, q: null, cities: {}, data: empty(), config: { transit: false, ai: false, viator: false, googleRatings: false }, online: navigator.onLine, toast: null };
 const subs = new Set<() => void>(); const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach((f) => f()); };
@@ -38,10 +38,10 @@ const cfgReady = { p: null as Promise<void> | null };
 export async function load(k: Key, force = false) {
   const q = state.q; if (!q) return; const id = `data:${q}:${k}`, still = () => state.q === q; const cur = state.data[k];
   if (!cur.data) { const c = (await idbGet(id).catch(() => null)) as Entry<any> | null; if (!still()) return; if (c?.data) patch(k, { ...c, status: 'ready', error: null, translating: false }); }
-  await cfgReady.p; if (!still()) return; const now = state.data[k], fresh = now.data && Date.now() - now.at < WEEK && !force;
+  await cfgReady.p; if (!still()) return; const now = state.data[k], fresh = now.data && Date.now() - now.at < (now.warnings?.length ? 36e5 : WEEK) && !force;
   const c = state.cities[q]; const extra = `${force ? `&refresh=${new Date().toISOString().slice(0, 10)}` : ''}${k === 'programs' && c.from && c.to ? `&from=${c.from}&to=${c.to}` : ''}`;
   if (fresh && (now.hu || !state.config.ai)) return;
-  const save = async (data: any, hu: boolean) => { if (!still()) return; const e = { data, at: Date.now(), hu, status: 'ready' as const, error: null, translating: false }; patch(k, e); await idbSet(id, e).catch(() => {}); };
+  const save = async (raw: any, hu: boolean) => { if (!still()) return; const warnings: string[] = raw?.warnings ?? [], data = k === 'sights' || k === 'food' || k === 'shops' ? raw.items : raw; const e = { warnings, data, at: Date.now(), hu, status: 'ready' as const, error: null, translating: false }; patch(k, e); await idbSet(id, e).catch(() => {}); };
   try {
     if (!fresh) { patch(k, { status: 'loading', error: null }); await save(await api(`${k}?q=${q}${extra}`), false); }
     if (state.config.ai && still()) { patch(k, { translating: true }); try { await save(await api(`${k}?q=${q}&hu=1${extra}`), true); } catch { if (still()) patch(k, { translating: false }); } }

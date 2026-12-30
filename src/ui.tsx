@@ -24,7 +24,7 @@ export function Tabs<T extends string>({ value, onChange, items, label }: { valu
 export function Status({ e, k }: { e: Entry<any>; k: Key }) {
   if (e.status === 'error') return <div className="note bad" role="alert"><Icon name="warn" /><div><b>{KEY_LABEL[k]}: az adatok nem töltődtek be.</b><p>{e.error}</p><Btn small icon="refresh" onClick={() => load(k)}>Újra</Btn></div></div>;
   if (!e.data) return <div className="note" role="status"><span className="spin"><Icon name="loader" /></span><div><b>{KEY_LABEL[k]} összegyűjtése…</b><p>Új városnál ez akár egy percig is tarthat, utána azonnal megnyílik.</p></div></div>;
-  const w: string[] = e.data?.warnings ?? [];
+  const w: string[] = e.warnings ?? [];
   return <>{e.error && <div className="note bad"><Icon name="warn" /><div><b>A frissítés nem sikerült, a korábban mentett adatokat látod.</b><p>{e.error}</p><Btn small icon="refresh" onClick={() => load(k, true)}>Újra</Btn></div></div>}{w.length > 0 && <div className="note bad"><Icon name="warn" /><div><b>Hiányos adatok</b><p>Ezeket most nem adta vissza a forrás: {w.join(', ')}.</p><Btn small icon="refresh" onClick={() => load(k, true)}>Újra</Btn></div></div>}{e.translating && <p className="src" role="status">A magyar szövegek készülnek, addig az eredeti leírás látszik.</p>}</>;
 }
 export const Empty = ({ icon, title, children }: { icon: IconName; title: string; children?: ReactNode }) => <div className="empty"><Icon name={icon} size={30} /><h3>{title}</h3><div>{children}</div></div>;

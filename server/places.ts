@@ -1,7 +1,7 @@
 import type { Category, Place, Text } from '../shared/types.js';
 import { toHungarian } from './ai.js';
 import { core, type Core } from './city.js';
-import { cached, chunk, distance, pool, today } from './http.js';
+import { cached, chunk, distance, forget, pool, today, UpstreamError } from './http.js';
 import { foodCategory, foodQuery, overpass, shopQuery, sightCategory, sightsQuery, toPlace } from './osm.js';
 import { freeTimes, isFree, norm, parsePrice, plain, safeUrl, sections, templates, trimWords } from './text.js';
 import { fileName, imageOf, images, intros, qid, sparql, voyage, wikiUrl } from './wiki.js';
@@ -67,6 +67,19 @@ async function meta(ids: string[]): Promise<Map<string, Meta>> {
     for (const r of rows) m.set(qid(r.i), { sl: Number(r.sl), img: r.img, hu: r.hu, huT: r.huT, enT: r.enT, web: r.web });
   }); return m;
 }
+/** Wikidata-elemek a városban: az ismert látnivalók akkor is megvannak, ha az OpenStreetMap-kiszolgáló épp nem válaszol. */
+const KINDS: [RegExp, Category][] = [[/museum|art gallery|gallery/, 'museum'], [/castle|palace|fort|citadel|city wall|city gate|château|alcazar/, 'castle'], [/church|cathedral|basilica|abbey|monaster|convent|synagogue|mosque|temple|chapel|shrine/, 'church'], [/zoo|aquarium|amusement|theme park|water park/, 'fun'], [/park|garden/, 'park'], [/observation|viewpoint|belvedere/, 'viewpoint'], [/market/, 'market'], [/square|plaza|street|promenade|avenue/, 'square'], [/beach|lake|island|hill|mountain|nature reserve|cave|waterfall/, 'nature'], [/theat|opera|concert|cultural cent|arts cent/, 'culture'], [/bridge|tower|skyscraper|lighthouse|building|architectural structure|library|villa|house|town hall|exchange/, 'architecture'], [/monument|memorial|archaeolog|ruins|statue|fountain|cemetery|triumphal|obelisk|heritage|landmark|attraction|bath/, 'historic']];
+const NOT_SIGHT = /university|school|faculty|hospital|stadium|company|business|organi[sz]ation|airport|railway station|metro station|station|football|club|hotel|airline|bank|newspaper|embassy|prison|district|quarter|neighbo|municipality|human settlement|city|event|battle|bishop|diocese|language|shopping/;
+async function known(c: Core): Promise<Place[]> {
+  const rows = await sparql(`SELECT ?i ?sl (SAMPLE(?c) AS ?co) (SAMPLE(?h) AS ?hu) (SAMPLE(?e) AS ?en) (SAMPLE(?o) AS ?or) (GROUP_CONCAT(DISTINCT ?kl;separator="|") AS ?kinds) WHERE { { SELECT ?i ?c ?sl WHERE { SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${c.lon} ${c.lat})"^^geo:wktLiteral. bd:serviceParam wikibase:radius "${(c.radius / 1000).toFixed(1)}". } ?i wikibase:sitelinks ?sl. FILTER(?sl>=5) FILTER NOT EXISTS{?i wdt:P576 ?x} } ORDER BY DESC(?sl) LIMIT 450 } ?i wdt:P31 ?k. ?k rdfs:label ?kl FILTER(LANG(?kl)="en") OPTIONAL{?i rdfs:label ?h FILTER(LANG(?h)="hu")} OPTIONAL{?i rdfs:label ?e FILTER(LANG(?e)="en")} OPTIONAL{?i wdt:P1705 ?o} } GROUP BY ?i ?sl`);
+  return rows.flatMap((r) => {
+    const cat = KINDS.find(([re]) => re.test(r.kinds ?? ''))?.[1], m = /Point\(([-\d.]+) ([-\d.]+)\)/.exec(r.co ?? ''), name = r.or ?? r.en ?? r.hu, id = qid(r.i);
+    if (!cat || !m || !name || id === c.q || (NOT_SIGHT.test(r.kinds) && !/museum|castle|palace|church|cathedral|park|monument|attraction|market/.test(r.kinds))) return [];
+    return [{ id: `wd-${id}`, name, altNames: [r.hu, r.en].filter((x): x is string => Boolean(x) && x !== name), category: cat, lat: Number(m[2]), lon: Number(m[1]), desc: null, image: null, address: null, hours: null, hoursText: null, fee: null, priceText: null, price: null, priceLevel: null, freeTimes: null, access: null, wheelchair: null, website: null, ticketUrl: null, menuUrl: null, reservation: null, phone: null, fame: Number(r.sl), editorial: false, cuisine: [], tags: [], wikidata: id, sources: [], checked: today() } satisfies Place];
+  });
+}
+/** A Wikivoyage néha magát az ételt sorolja fel étteremként (például „Paella”). Ezek a helyi különlegességekhez tartoznak. */
+export const isDish = (l: Listing) => (l.kind === 'eat' || l.kind === 'drink') && l.place.lat == null && !l.place.address && !l.place.phone && !l.place.website && !l.place.hoursText && !l.place.priceText;
 const full = (p: Place) => [p.hours, p.website, p.fee, p.address, p.desc, p.hoursText].filter(Boolean).length;
 async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Promise<Place[]> {
   const imgs = await images(list.map((p) => (p.wikidata && m.get(p.wikidata)?.img) || p.tags.find((t) => t.startsWith('img:'))?.slice(4) || '').filter(Boolean)).catch(() => new Map());
@@ -78,17 +91,24 @@ async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Pr
     const d = (w?.huT && hu.get(w.huT)) || p.desc || (w?.enT && en.get(w.enT)) || null;
     const src = [...p.sources]; if (w) src.push({ name: 'Wikidata', url: `https://www.wikidata.org/wiki/${p.wikidata}` }); if (d && d.source === 'Wikipédia') src.push({ name: 'Wikipédia', url: d.url });
     const alt = [...p.altNames, ...(w?.hu && w.hu !== p.name ? [w.hu] : [])];
-    return { ...p, fame: w ? w.sl : null, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? w?.web ?? null, altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
+    // A Wikidata-azonosító stabil, így a kedvencek akkor is megmaradnak, ha máskor más forrásból jön a hely.
+    return { ...p, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? w?.web ?? null, altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
   });
 }
+/** Hiányos eredményt nem tartunk meg órákig: a következő kérés újra próbálja a kimaradt forrást. */
+const listed = (key: string, make: () => Promise<List>) => cached(key, DAY / 4, make).then((r) => { if (r.warnings.length) forget(key); return r; });
 export const listings = (c: Core) => (c.voyage ? voyage(c.voyage).then(parseListings).catch(() => [] as Listing[]) : Promise.resolve([] as Listing[]));
 
-export const sights = (q: string, ai: string) => cached(`sights:${q}:${Boolean(ai)}`, DAY / 4, async (): Promise<Place[]> => {
-  const c = await core(q); const [osm, ls] = await Promise.all([overpass(sightsQuery(c.radius, c.lat, c.lon)), listings(c)]);
+export interface List { items: Place[]; warnings: string[] }
+const OSM = 'OpenStreetMap';
+export const sights = (q: string, ai: string) => listed(`sights:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+  const c = await core(q); const warnings: string[] = [];
+  const [osm, ls, wd] = await Promise.all([overpass(sightsQuery(c.radius, c.lat, c.lon)).catch(() => { warnings.push(OSM); return []; }), listings(c), known(c).catch((e) => { console.error('known', e.message); return [] as Place[]; })]);
+  if (!osm.length && !ls.length && !wd.length) throw new UpstreamError(OSM, 504);
   const far = (p: Place) => p.lat != null && distance(c.lat, c.lon, p.lat, p.lon!) > 45000;
   const fromOsm = osm.map((e) => toPlace(e, sightCategory(e.tags ?? {}))).filter((p): p is Place => Boolean(p)).filter((p) => p.wikidata !== q);
   const wv = ls.filter((l) => l.kind === 'see' || (l.kind === 'do' && l.place.lat != null)).map((l) => l.place).filter((p) => !far(p));
-  let all = dedupe([...fromOsm.sort((a, b) => Number(Boolean(b.wikidata)) - Number(Boolean(a.wikidata)) || full(b) - full(a)), ...wv]);
+  let all = dedupe([...fromOsm.sort((a, b) => Number(Boolean(b.wikidata)) - Number(Boolean(a.wikidata)) || full(b) - full(a)), ...wd, ...wv]);
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
   const rank = (p: Place) => (m.get(p.wikidata ?? '')?.sl ?? 0) * 1.0 + (p.editorial ? 12 : 0) + full(p) * 1.5 + (p.wikidata && m.get(p.wikidata)?.img ? 3 : 0);
   all.sort((a, b) => rank(b) - rank(a));
@@ -96,28 +116,30 @@ export const sights = (q: string, ai: string) => cached(`sights:${q}:${Boolean(a
   const keep = new Set(all.slice(0, 170)); const per: Record<string, number> = {}; for (const p of all) { per[p.category] = (per[p.category] ?? 0) + 1; if (per[p.category] <= 14 && rank(p) > 5) keep.add(p); } for (const p of all) if (p.editorial && keep.size < 330) keep.add(p);
   all = await enrich(all.filter((p) => keep.has(p)), m, 220);
   for (const p of all) if ((p.fame ?? 0) <= 4) p.tags.push('hidden');
-  await toHungarian(ai, all.map((p) => p.desc)); return all;
+  await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
 });
 const GEN = /^(restaurant|cafe|bar|pub|ristorante|kavehaz|etterem)$/;
-export const food = (q: string, ai: string) => cached(`food:${q}:${Boolean(ai)}`, DAY / 4, async (): Promise<Place[]> => {
-  const c = await core(q); const [osm, ls] = await Promise.all([overpass(foodQuery(Math.min(c.radius, 6000), c.lat, c.lon)), listings(c)]);
+export const food = (q: string, ai: string) => listed(`food:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+  const c = await core(q); const warnings: string[] = []; const [osm, ls] = await Promise.all([overpass(foodQuery(Math.min(c.radius, 6000), c.lat, c.lon)).catch(() => { warnings.push(OSM); return []; }), listings(c)]);
+  if (!osm.length && !ls.length) throw new UpstreamError(OSM, 504);
   const fromOsm = osm.map((e) => toPlace(e, foodCategory(e.tags ?? {}))).filter((p): p is Place => Boolean(p) && !GEN.test(norm(p!.name)));
   // Üzletláncok: sok azonos nevű egység; ezek nem helyi ajánlások.
   const n: Record<string, number> = {}; for (const p of fromOsm) n[norm(p.name)] = (n[norm(p.name)] ?? 0) + 1;
-  const wv = ls.filter((l) => l.kind === 'eat' || l.kind === 'drink').map((l) => l.place).filter((p) => p.lat == null || distance(c.lat, c.lon, p.lat, p.lon!) < 45000);
+  const wv = ls.filter((l) => (l.kind === 'eat' || l.kind === 'drink') && !isDish(l)).map((l) => l.place).filter((p) => p.lat == null || distance(c.lat, c.lon, p.lat, p.lon!) < 45000);
   let all = dedupe([...wv, ...fromOsm.filter((p) => n[norm(p.name)] < 4)]);
   const rank = (p: Place) => (p.editorial ? 14 : 0) + (p.wikidata ? 8 : 0) + (p.tags.includes('local') ? 5 : 0) + full(p) * 1.5 + (p.reservation ? 1 : 0) + p.tags.length * 0.5 - (p.lat != null ? distance(c.lat, c.lon, p.lat, p.lon!) / 3000 : 1);
   all.sort((a, b) => rank(b) - rank(a)); const per: Record<string, number> = {}; const cap: Record<string, number> = { restaurant: 170, cafe: 70, pastry: 45, bakery: 35, streetfood: 45, bar: 40, shop: 5 };
   all = all.filter((p) => (per[p.category] = (per[p.category] ?? 0) + 1) <= (cap[p.category] ?? 30));
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
-  all = await enrich(all, m, 120); await toHungarian(ai, all.map((p) => p.desc)); return all;
+  all = await enrich(all, m, 120); await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
 });
-export const shops = (q: string, ai: string) => cached(`shops:${q}:${Boolean(ai)}`, DAY / 4, async (): Promise<Place[]> => {
-  const c = await core(q); const [osm, ls] = await Promise.all([overpass(shopQuery(Math.min(c.radius, 6000), c.lat, c.lon)), listings(c)]);
+export const shops = (q: string, ai: string) => listed(`shops:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+  const c = await core(q); const warnings: string[] = []; const [osm, ls] = await Promise.all([overpass(shopQuery(Math.min(c.radius, 6000), c.lat, c.lon)).catch(() => { warnings.push(OSM); return []; }), listings(c)]);
+  if (!osm.length && !ls.length) throw new UpstreamError(OSM, 504);
   const o = osm.map((e) => toPlace(e, e.tags?.amenity === 'marketplace' ? 'market' : 'shop')).filter((p): p is Place => Boolean(p));
   const wv = ls.filter((l) => l.kind === 'buy').map((l) => l.place).filter((p) => p.lat == null || distance(c.lat, c.lon, p.lat, p.lon!) < 45000);
   let all = dedupe([...wv, ...o]); const rank = (p: Place) => (p.editorial ? 14 : 0) + (p.tags.some((t) => t.startsWith('craft:')) ? 6 : 0) + (p.category === 'market' ? 5 : 0) + full(p) * 1.5;
   all = all.sort((a, b) => rank(b) - rank(a)).slice(0, 150);
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
-  all = await enrich(all, m, 60); await toHungarian(ai, all.map((p) => p.desc)); return all;
+  all = await enrich(all, m, 60); await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
 });

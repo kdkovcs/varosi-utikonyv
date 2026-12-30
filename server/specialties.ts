@@ -4,7 +4,7 @@ import { core } from './city.js';
 import { cached } from './http.js';
 import { norm, plain } from './text.js';
 import { article, imageOf, images, intros, qid, sparql, voyage } from './wiki.js';
-import { food, shops } from './places.js';
+import { food, isDish, listings, shops } from './places.js';
 
 const FOOD = ['Q2095', 'Q40050'];
 /** Gyakori ételosztályok az országos lekérdezéshez; ott a teljes osztályfa bejárása túl lassú lenne. */
@@ -14,7 +14,7 @@ const CULTURE = ['Q132241', 'Q11639', 'Q188451', 'Q82821', 'Q59198'];
 const v = (a: string[]) => a.map((x) => `wd:${x}`).join(' ');
 const body = `?i wikibase:sitelinks ?sl. OPTIONAL{?i wdt:P18 ?im} OPTIONAL{?i rdfs:label ?h FILTER(LANG(?h)="hu")} OPTIONAL{?i rdfs:label ?e FILTER(LANG(?e)="en")} OPTIONAL{?i wdt:P1705 ?nat} OPTIONAL{?i wdt:P1843 ?nat} OPTIONAL{?a schema:about ?i; schema:isPartOf <https://hu.wikipedia.org/>; schema:name ?ht} OPTIONAL{?b schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?et} OPTIONAL{?i wdt:P527|wdt:P186 ?g. ?g rdfs:label ?gl FILTER(LANG(?gl)="hu")} OPTIONAL{?i wdt:P31|wdt:P279 ?k. ?k rdfs:label ?kl FILTER(LANG(?kl)="en")}`;
 const sel = `SELECT ?i ?pl ?sl ?root (SAMPLE(?im) AS ?img) (SAMPLE(?h) AS ?hu) (SAMPLE(?e) AS ?en) (SAMPLE(?nat) AS ?orig) (SAMPLE(?ht) AS ?huT) (SAMPLE(?et) AS ?enT) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?ing) (GROUP_CONCAT(DISTINCT ?kl;separator="|") AS ?kinds)`;
-const near = (places: string[], roots: string[]) => `${sel} WHERE { { SELECT DISTINCT ?i ?pl ?root WHERE { VALUES ?pl {${v(places)}} ?i wdt:P495|wdt:P1071|wdt:P2341|wdt:P276|wdt:P131 ?pl. VALUES ?root {${v(roots)}} ?i (wdt:P31|wdt:P279)/wdt:P279* ?root. } LIMIT 250 } ${body} } GROUP BY ?i ?pl ?sl ?root`;
+const near = (places: string[], roots: string[], rel = 'wdt:P495|wdt:P1071|wdt:P2341') => `${sel} WHERE { { SELECT DISTINCT ?i ?pl ?root WHERE { { SELECT DISTINCT ?i ?pl WHERE { VALUES ?pl {${v(places)}} ?i ${rel} ?pl. ?i wikibase:sitelinks ?s. FILTER(?s>=1) } ORDER BY DESC(?s) LIMIT 1500 } hint:Prior hint:runFirst true. VALUES ?root {${v(roots)}} ?i wdt:P31|wdt:P279 ?c0. ?c0 wdt:P279* ?root. } LIMIT 250 } ${body} } GROUP BY ?i ?pl ?sl ?root`;
 const country = (c: string, cls: string[], min: number) => `${sel} WHERE { { SELECT DISTINCT ?i ?pl ?root WHERE { VALUES ?pl {wd:${c}} VALUES ?root {${v(cls)}} ?i wdt:P31|wdt:P279 ?root. ?i wdt:P495|wdt:P2341 ?pl. ?i wikibase:sitelinks ?s. FILTER(?s>=${min}) } ORDER BY DESC(?s) LIMIT 90 } ${body} } GROUP BY ?i ?pl ?sl ?root`;
 
 const foodType = (k: string) => (/drink|beverage|wine|beer|liqueur|spirit|coffee|cocktail|juice/i.test(k) ? 'Ital' : /dessert|cake|sweet|confection|biscuit|cookie|doughnut|ice cream|torte/i.test(k) ? 'Desszert és sütemény' : /bread|pastry|baked|bun|roll/i.test(k) ? 'Péksütemény' : /cheese|sausage|ham|ingredient|condiment|spice|oil|sauce|meat product|honey|cultivar/i.test(k) ? 'Alapanyag' : /street food|sandwich|fast food|snack/i.test(k) ? 'Street food' : 'Hagyományos étel');
@@ -24,35 +24,45 @@ const cultType = (k: string) => (/festival|carnival|event|holiday|celebration/i.
 export const specialties = (q: string, ai: string) => cached(`spec:${q}:${Boolean(ai)}`, 216e5, async (): Promise<{ items: Specialty[]; warnings: string[] }> => {
   const c = await core(q), cq = c.country.id, local = [q, ...c.regions.map((r) => r.q)]; const warnings: string[] = [];
   const run = (group: SpecGroup, query: string, what: string) => sparql(query).then((r) => r.map((x) => ({ ...x, group }) as Record<string, string>)).catch(() => { warnings.push(what); return [] as Record<string, string>[]; });
-  const [a, b, d, e, f, vy, art] = await Promise.all([
+  const [a, b, d, e, f, vy, art, ls] = await Promise.all([
     run('food', near(local, FOOD), 'helyi ételek'), run('food', country(cq, FOOD_DIRECT, 8), 'országos ételek'),
-    run('product', near(local, PRODUCT), 'helyi termékek'), run('culture', near(local, CULTURE), 'helyi hagyományok'),
+    run('product', near(local, PRODUCT), 'helyi termékek'), run('culture', near(local, CULTURE), 'helyi hagyományok').then(async (x) => [...x, ...(await run('culture', near([q], ['Q132241', 'Q82821'], 'wdt:P276|wdt:P131'), 'helyi fesztiválok'))]),
     run('culture', country(cq, ['Q11639', 'Q188451', 'Q3172759', 'Q1153484', 'Q82821', 'Q59198'], 12), 'országos hagyományok'),
-    c.voyage ? voyage(c.voyage).catch(() => []) : [], c.en ? article('en', c.en).catch(() => []) : [],
+    c.voyage ? voyage(c.voyage).catch(() => []) : [], c.en ? article('en', c.en).catch(() => []) : [], listings(c),
   ]);
+  // A Wikivoyage városoldalán névvel felsorolt ételek és italok
+  const dishes = ls.filter(isDish), dq = dishes.map((l) => l.place.wikidata).filter((x): x is string => Boolean(x));
+  const g = dq.length ? await run('food', `${sel} WHERE { VALUES ?i {${v(dq)}} OPTIONAL{?i wdt:P495 ?o} BIND(IF(BOUND(?o),?o,wd:${q}) AS ?pl) BIND(wd:Q2095 AS ?root) ${body} } GROUP BY ?i ?pl ?sl ?root`, 'a városkalauz ételei') : [];
   const cityText = ` ${norm([...vy.map((p) => plain(p.text)), ...art.map((s) => s.text)].join(' '))} `;
   const rank = { city: 0, region: 1, country: 2 }; const by = new Map<string, { r: Record<string, string>; s: Specialty }>();
-  for (const r of [...a, ...b, ...d, ...e, ...f]) {
+  for (const r of [...a, ...b, ...g, ...d, ...e, ...f]) {
     const id = qid(r.i), pl = qid(r.pl), level = pl === q ? 'city' : pl === cq ? 'country' : 'region', name = r.hu ?? r.en; if (!name || /^Q\d+$/.test(name)) continue;
     const k = r.kinds ?? ''; if (/restaurant|company|brand|enterprise|organi[sz]ation|building|museum|album|film|brewery|business|street|venue|edition|recurring sporting|sports/i.test(k)) continue;
+    if (level === 'region' && pl !== cq && !c.regions.some((x) => x.q === pl) && !dq.includes(id)) continue;
     const old = by.get(id); if (old && rank[old.s.level] <= rank[level]) continue;
     const names = [r.en, r.orig, r.hu].filter(Boolean).map(norm).filter((x) => x.length > 3), group = r.group as SpecGroup;
     by.set(id, { r, s: { id: `wd-${id}`, group, type: group === 'food' ? foodType(k + '|' + (r.root === 'http://www.wikidata.org/entity/Q40050' ? 'drink' : '')) : group === 'product' ? prodType(k) : cultType(k), name, original: r.orig ?? r.en ?? name, nameHu: r.hu ?? null, level, mentioned: names.some((x) => cityText.includes(` ${x} `) || cityText.includes(` ${x}s `)), desc: null, image: null, ingredients: (r.ing ?? '').split('|').filter(Boolean).slice(0, 8), origin: level === 'city' ? c.name : level === 'region' ? c.regions.find((x) => x.q === pl)?.name ?? null : c.country.labels?.hu?.value ?? null, placeIds: [], fame: Number(r.sl), sources: [{ name: 'Wikidata', url: `https://www.wikidata.org/wiki/${id}` }] } });
   }
+  for (const l of dishes) {
+    const p = l.place, hit = p.wikidata ? by.get(p.wikidata) : [...by.values()].find((x) => [x.s.name, x.s.original].some((n) => norm(n) === norm(p.name)));
+    const src = { name: 'Wikivoyage', url: p.sources[0].url, date: p.sources[0].date };
+    if (hit) { hit.s.mentioned = true; hit.s.sources.push(src); if (hit.s.level === 'region' && !hit.s.origin) hit.s.level = 'city'; hit.s.desc = p.desc; continue; }
+    const id = p.wikidata ?? p.id; by.set(id, { r: { en: p.name, img: p.tags.find((t) => t.startsWith('img:'))?.slice(4) ?? '', wv: '1' }, s: { id: `sp-${id}`, group: 'food', type: l.kind === 'drink' ? 'Ital' : foodType(p.desc?.text ?? ''), name: p.name, original: p.name, nameHu: null, level: 'city', mentioned: true, desc: p.desc, image: null, ingredients: [], origin: null, placeIds: [], fame: 0, sources: [src] } });
+  }
   const score = (s: Specialty) => (s.mentioned ? 100 : 0) + (s.level === 'city' ? 80 : s.level === 'region' ? 45 : 0) + Math.min(s.fame, 60);
   const per: Record<string, number> = {}; const cap = { food: 48, product: 30, culture: 36 };
-  const list = [...by.values()].filter((x) => x.r.enT || x.r.huT || x.r.img).sort((x, y) => score(y.s) - score(x.s)).filter((x) => (per[x.s.group] = (per[x.s.group] ?? 0) + 1) <= cap[x.s.group]);
+  const list = [...by.values()].filter((x) => x.r.enT || x.r.huT || x.r.img || x.r.wv).sort((x, y) => score(y.s) - score(x.s)).filter((x) => (per[x.s.group] = (per[x.s.group] ?? 0) + 1) <= cap[x.s.group]);
   const [im, hu, en, fo, sh] = await Promise.all([
     images(list.map((x) => x.r.img ?? '').filter(Boolean)).catch(() => new Map()), intros('hu', list.map((x) => x.r.huT).filter(Boolean), 70).catch(() => new Map<string, Text>()), intros('en', list.map((x) => x.r.enT).filter(Boolean), 70).catch(() => new Map<string, Text>()),
-    food(q, '').catch(() => [] as Place[]), shops(q, '').catch(() => [] as Place[]),
+    food(q, '').then((r) => r.items).catch(() => [] as Place[]), shops(q, '').then((r) => r.items).catch(() => [] as Place[]),
   ]);
   const has = (p: Place, ns: string[]) => { const t = ` ${norm([p.name, p.desc?.text ?? '', p.cuisine.join(' '), p.tags.join(' ')].join(' '))} `; return ns.some((x) => t.includes(` ${x} `)); };
   const TAG: Record<string, RegExp> = { Kerámia: /shop:(pottery|porcelain)|craft:pottery/, Ékszer: /shop:jewelry|craft:(jeweller|goldsmith)/, 'Kézműves termék': /shop:(craft|crafts|gift|glass)|craft:(handicraft|glassblower|basket_maker)/, Textília: /craft:(weaver|embroiderer)/, 'Viselet és kiegészítő': /shop:leather|craft:(leather|shoemaker)/ };
   const items = list.map(({ r, s }) => {
-    const t = (r.huT && hu.get(r.huT)) || (r.enT && en.get(r.enT)) || null, ns = [r.en, r.orig, r.hu].filter(Boolean).map(norm).filter((x) => x.length > 3);
+    const t = (r.huT && hu.get(r.huT)) || s.desc || (r.enT && en.get(r.enT)) || null, ns = [r.en, r.orig, r.hu].filter(Boolean).map(norm).filter((x) => x.length > 3);
     const src = s.group === 'food' ? [...fo, ...sh.filter((p) => p.category === 'market')] : sh; let hits = src.filter((p) => has(p, ns));
     if (!hits.length && s.group === 'product' && TAG[s.type]) hits = sh.filter((p) => p.tags.some((x) => TAG[s.type].test(x)));
-    return { ...s, image: imageOf(im, r.img), desc: t ? { ...t } : null, placeIds: hits.slice(0, 6).map((p) => p.id), sources: t ? [...s.sources, { name: 'Wikipédia', url: t.url }] : s.sources };
+    return { ...s, image: imageOf(im, r.img), desc: t ? { ...t } : null, placeIds: hits.slice(0, 6).map((p) => p.id), sources: t && t.source === 'Wikipédia' ? [...s.sources, { name: 'Wikipédia', url: t.url }] : s.sources };
   });
   await toHungarian(ai, items.map((i) => i.desc)); return { items, warnings };
 });

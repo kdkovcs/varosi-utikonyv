@@ -6,8 +6,8 @@ const DAY = 864e5;
 const api = (host: string, params: Record<string, string>) => `https://${host}/w/api.php?${new URLSearchParams({ format: 'json', formatversion: '2', maxlag: '10', ...params })}`;
 export const wikiUrl = (lang: string, title: string, site = 'wikipedia') => `https://${lang}.${site}.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
 
-export async function sparql(query: string, timeout = 55000): Promise<Record<string, string>[]> {
-  const r = await getJson<any>('https://query.wikidata.org/sparql', { service: 'Wikidata', timeout, retries: 1, init: { method: 'POST', body: new URLSearchParams({ query }), headers: { Accept: 'application/sparql-results+json' } } });
+export async function sparql(query: string, timeout = 28000, retries = 0): Promise<Record<string, string>[]> {
+  const r = await getJson<any>('https://query.wikidata.org/sparql', { service: 'Wikidata', timeout, retries, init: { method: 'POST', body: new URLSearchParams({ query }), headers: { Accept: 'application/sparql-results+json' } } });
   return r.results.bindings.map((b: any) => Object.fromEntries(Object.entries(b).map(([k, v]: any) => [k, v.value])));
 }
 export const qid = (uri: string) => uri.slice(uri.lastIndexOf('/') + 1);

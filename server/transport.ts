@@ -7,6 +7,8 @@ import { listings } from './places.js';
 import { norm, parsePrice, plain, safeUrl, sections, trimWords } from './text.js';
 import { entities, imageOf, images, claims, voyage, wikiUrl } from './wiki.js';
 
+/** Névvel jelölt kártyák és bérletek: legalább egy nagybetűs név áll a „card” vagy „pass” előtt. */
+const PASS = /(?<![\p{L}\p{N}])((?:\p{Lu}[\p{L}\p{N}'’&+-]*\s+(?:\d+\s+)?){1,4}(?:[Cc]ity ?[Cc]ard|[Cc]ard|[Pp]ass|Tourist Ticket|[Tt]ravel ?[Cc]ard)|\p{Lu}[\p{L}]*(?:Card|Pass))(?![\p{L}\p{N}])/gu;
 export const transport = (q: string, ai: string) => cached(`transport:${q}:${Boolean(ai)}`, 216e5, async (): Promise<Transport & { warnings: string[] }> => {
   const c = await core(q); const warnings: string[] = [];
   const [els, vy] = await Promise.all([overpass(transportQuery(c.lat, c.lon)).catch(() => { warnings.push('vonalak és állomások'); return []; }), c.voyage ? voyage(c.voyage).catch(() => []) : []]);
@@ -21,11 +23,11 @@ export const transport = (q: string, ai: string) => cached(`transport:${q}:${Boo
   const pick = (key: string, title: string, re: RegExp) => { const s = vs.filter((x) => re.test(x.path.join(' / '))).map((x) => plain(x.body)).filter((x) => x.length > 50).join(' '); return s ? [{ key, title, body: T(s) }] : []; };
   const secs = [...pick('airport', 'Repülőtéri transzfer', /^Get in \/ By (plane|air)/i), ...pick('general', 'Közlekedés a városban', /^Get around$/i), ...pick('public', 'Tömegközlekedés', /^Get around \/ .*(public|transit|metro|subway|underground|bus|tram|train)/i), ...pick('tickets', 'Jegyek és bérletek', /(ticket|fare|pass(es)?\b|card)/i), ...pick('walk', 'Gyalog', /^Get around \/ (On|By) foot/i), ...pick('bike', 'Kerékpár', /^Get around \/ By (bi)?(cycle|ke)/i)];
   const seen = new Set<string>(), passes: Transport['passes'] = [];
-  for (const s of vs.filter((x) => /^(Get around|See|Understand|Do|Buy|Get in)/.test(x.path[0] ?? ''))) for (const para of plain(s.body).split('\n')) for (const m of para.matchAll(/\b((?:[A-ZÀ-Ž][\wÀ-ž'’-]*\s+){0,3}(?:City ?[Cc]ard|Card|Pass|Tourist Ticket|Travel ?[Cc]ard|\w+ ?[Cc]ard))\b/g)) {
-    const name = m[1].replace(/^(The|A|With|If|Also|Another)\s+/, '').trim(); if (seen.has(norm(name)) || /credit|debit|sim|id card|post|student|bank|\bthe card\b/i.test(name) || name.split(' ').length < 2 && !/[a-z]Card|Pass$/.test(name)) continue; seen.add(norm(name));
+  for (const s of vs.filter((x) => /^(Get around|See|Understand|Do|Buy|Get in)/.test(x.path[0] ?? ''))) for (const para of plain(s.body).split('\n')) for (const m of para.matchAll(PASS)) {
+    const name = m[1].replace(/^(?:(?:The|A|An|With|If|Also|Another|This|These|That|Each|Your|Any|All|Same|Buy|Use|Get|For|You|There|Both|Most|Some|One|No|When|While|Using|Cards?)\s+)+/, '').trim(); if (seen.has(norm(name)) || /credit|debit|\bsim\b|\bid card|post|student|bank|visa|master|american express|phone|key/i.test(name) || !/^\p{Lu}\S*(\s|[a-z]*(Card|Pass)$)/u.test(name)) continue; seen.add(norm(name));
     const i = para.indexOf(m[1]), a = Math.max(0, para.lastIndexOf('. ', i) + 1), text = trimWords(para.slice(a), 60); if (text.length > 50 && passes.length < 8) passes.push({ name, body: T(text, 60), price: parsePrice(text) });
   }
-  const links = new Map<string, string>(); for (const m of (vy[0]?.text ?? '').matchAll(/\[(https?:\/\/[^\s\]]+)\s+([^\]]{3,60})\]/g)) { const at = vs.find((s) => /^Get (around|in)/.test(s.path[0] ?? '') && s.body.includes(m[1])); const u = safeUrl(m[1]); if (at && u && !links.has(u)) links.set(u, plain(m[2])); }
+  const links = new Map<string, string>(); for (const m of (vy[0]?.text ?? '').matchAll(/\[(https?:\/\/[^\s\]]+)\s+([^\]]{3,60})\]/g)) { const at = vs.find((s) => /^Get (around|in)/.test(s.path[0] ?? '') && s.body.includes(m[1])); const u = safeUrl(m[1]); if (at && u && !links.has(u) && !/^(online|map|here|link|website|site|this|app|pdf|info|book|tickets?|timetable|schedule)$/i.test(plain(m[2]).trim())) links.set(u, plain(m[2])); }
   await toHungarian(ai, [...secs.map((s) => s.body), ...passes.map((p) => p.body)]);
   return { lines, stations: [...st.values()], airports: airports.sort((a, b) => distance(c.lat, c.lon, a.lat!, a.lon!) - distance(c.lat, c.lon, b.lat!, b.lon!)), sections: secs, passes, links: [...links].slice(0, 14).map(([u, name]) => ({ name, url: u })), sources: [{ name: 'OpenStreetMap', url: 'https://www.openstreetmap.org/copyright' }, ...(c.voyage ? [{ name: 'Wikivoyage', url, date: vy[0]?.date }] : [])], checked: today(), warnings };
 });

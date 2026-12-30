@@ -45,7 +45,7 @@ export async function city(q: string, ai: string): Promise<City> {
   ]);
   const vs = vy[0] ? sections(vy[0].text) : [];
   const vText = (re: RegExp, words = 90): Text | null => { const s = vs.filter((x) => re.test(x.path.join(' / '))).map((x) => plain(x.body)).filter((x) => x.length > 60).join(' '); return s ? { text: trimWords(s, words), lang: 'en', source: 'Wikivoyage', url: wikiUrl('en', c.voyage!, 'wikivoyage') } : null; };
-  const wText = (re: RegExp, words = 80): Text | null => { for (const [l, a, t] of [['hu', hu, c.hu], ['en', en, c.en]] as const) { const s = a.find((x) => re.test(x.title)); if (s) return { text: trimWords(s.text, words), lang: l, source: 'Wikipédia', url: wikiUrl(l, t!) }; } return null; };
+  const wText = (re: RegExp, words = 80): Text | null => { for (const [l, a, t] of [['hu', hu, c.hu], ['en', en, c.en]] as const) { const s = a.find((x) => re.test(x.title)); if (s && (l === 'en' || !c.en || s.text.split(/\s+/).length > 45)) return { text: trimWords(s.text, words), lang: l, source: 'Wikipédia', url: wikiUrl(l, t!) }; } return null; };
   const huIntro = hu.find((s) => s.title === ''), enIntro = en.find((s) => s.title === '');
   const longHu = huIntro && huIntro.text.split(/\s+/).length >= 60;
   let intro: Text | null = longHu || (huIntro && !enIntro) ? { text: trimWords(huIntro!.text, 140), lang: 'hu', source: 'Wikipédia', url: wikiUrl('hu', c.hu!) } : enIntro ? { text: trimWords(enIntro.text, 140), lang: 'en', source: 'Wikipédia', url: wikiUrl('en', c.en!) } : vText(/^$|Understand$/, 120);
@@ -53,7 +53,7 @@ export async function city(q: string, ai: string): Promise<City> {
   const found: Record<string, Text | null> = {
     history: wText(/^(Története|Történelem|Történelme|Történet|History)( \/|$)/i), architecture: wText(/(építészet|városkép|architecture|cityscape)/i), mood: vText(/^Understand$/),
     season: vText(/(Climate|When to (go|visit)|Weather|Events|Festivals)/i, 80), customs: vText(/^(Respect|Stay safe|Cope|Connect)$|^Understand \/ (Etiquette|Customs)/i, 90),
-    airport: vText(/^Get in \/ By (plane|air)/i, 110), transit: vText(/^Get around( \/ By (public transport|public transit|transit|metro|subway|bus|tram|train).*)?$/i, 110),
+    airport: vText(/^Get in \/ By (plane|air)/i, 110), transit: vText(/^Get around \/ .*(public|transit|metro|subway|underground|bus|tram|train)/i, 110) ?? vText(/^Get around$/i, 110),
   };
   if (ai) {
     const src = [enIntro?.text.slice(0, 3500), huIntro?.text.slice(0, 2500), ...en.filter((s) => /^(history|architecture|cityscape|culture)( \/|$)/i.test(s.title)).slice(0, 6).map((s) => s.text.slice(0, 1800)), ...vs.filter((s) => /^(Understand|Get in|Get around|Respect|Stay safe|Cope)/.test(s.path[0] ?? '')).slice(0, 26).map((s) => `${s.path.join(' / ')}: ${plain(s.body).slice(0, 1400)}`)].filter(Boolean).join('\n\n').slice(0, 42000);
