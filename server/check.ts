@@ -24,7 +24,7 @@ export async function check(q: string, ai: string, part: string) {
     case 'sights': r = places(await sights(q, ai)); break;
     case 'food': r = places(await food(q, ai)); break;
     case 'shops': r = places(await shops(q, ai)); break;
-    case 'specialties': { const l = await specialties(q, ai); r = { n: l.length, items: l.slice(0, 60).map((s) => `${s.name} (${s.group}/${s.type}/${s.level}${s.mentioned ? '/említve' : ''}) kép:${s.image ? 1 : 0} hely:${s.placeIds.length} ${s.desc?.lang ?? '-'}`), first: l[0] }; break; }
+    case 'specialties': { const { items: l, warnings } = await specialties(q, ai); r = { warnings, n: l.length, items: l.slice(0, 60).map((s) => `${s.name} (${s.group}/${s.type}/${s.level}${s.mentioned ? '/említve' : ''}) kép:${s.image ? 1 : 0} hely:${s.placeIds.length} ${s.desc?.lang ?? '-'}`), first: l[0] }; break; }
     case 'transport': { const x = await transport(q, ai); r = { ...x, lines: x.lines.map((l) => ({ ...l, refs: l.refs.slice(0, 12), n: l.refs.length })), stations: x.stations.map((s) => s.name).slice(0, 20), airports: x.airports.map((s) => s.name) }; break; }
     case 'programs': { const l: any = await programs(q, ai); const a: any[] = Array.isArray(l) ? l : l.programs ?? []; r = { n: a.length, items: a.slice(0, 30).map((p) => `${p.name} [${p.kind}] ${p.priceText ?? ''} ${p.url ?? ''}`), first: a[0], keys: Array.isArray(l) ? undefined : Object.keys(l) }; break; }
     case 'links': { const u = (await sights(q, '')).map((p) => p.website).filter((x): x is string => Boolean(x)).slice(0, 40), s = await pool(u, 10, ok); const bad = u.map((x, i) => [x, s[i]]).filter((x) => x[1] !== 200); r = { n: u.length, ok: u.length - bad.length, bad }; break; }
