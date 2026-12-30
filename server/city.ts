@@ -1,7 +1,7 @@
 import type { City, CityHit, Text } from '../shared/types.js';
 import { guide } from './ai.js';
 import { cached, distance, today, UpstreamError } from './http.js';
-import { norm, plain, sections, trimWords } from './text.js';
+import { airportText, norm, plain, sections, trimWords } from './text.js';
 import { article, claims, entities, imageOf, images, intros, label, qid, searchEntities, sparql, voyage, wikiUrl } from './wiki.js';
 
 const DAY = 864e5;
@@ -53,7 +53,7 @@ export async function city(q: string, ai: string): Promise<City> {
   const found: Record<string, Text | null> = {
     history: wText(/^(Története|Történelem|Történelme|Történet|History)( \/|$)/i), architecture: wText(/(építészet|városkép|architecture|cityscape)/i), mood: vText(/^Understand$/),
     season: vText(/(Climate|When to (go|visit)|Weather|Events|Festivals)/i, 80), customs: vText(/^(Respect|Stay safe|Cope|Connect)$|^Understand \/ (Etiquette|Customs)/i, 90),
-    airport: vText(/^Get in \/ By (plane|air)/i, 110), transit: vText(/^Get around \/ .*(public|transit|metro|subway|underground|bus|tram|train)/i, 110) ?? vText(/^Get around$/i, 110),
+    airport: vs.length && airportText(vs) ? { text: trimWords(airportText(vs), 110), lang: 'en', source: 'Wikivoyage', url: wikiUrl('en', c.voyage!, 'wikivoyage') } : null, transit: vText(/^Get around \/ .*(public|transit|metro|subway|underground|bus|tram|train)/i, 110) ?? vText(/^Get around$/i, 110),
   };
   if (ai) {
     const src = [enIntro?.text.slice(0, 3500), huIntro?.text.slice(0, 2500), ...en.filter((s) => /^(history|architecture|cityscape|culture)( \/|$)/i.test(s.title)).slice(0, 6).map((s) => s.text.slice(0, 1800)), ...vs.filter((s) => /^(Understand|Get in|Get around|Respect|Stay safe|Cope)/.test(s.path[0] ?? '')).slice(0, 26).map((s) => `${s.path.join(' / ')}: ${plain(s.body).slice(0, 1400)}`)].filter(Boolean).join('\n\n').slice(0, 42000);

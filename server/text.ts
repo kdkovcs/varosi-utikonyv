@@ -90,3 +90,9 @@ export function freeTimes(t?: string | null): string | null {
 }
 export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const safeUrl = (u?: string | null): string | null => { if (!u) return null; const s = /^https?:\/\//i.test(u) ? u : /^[\w-]+(\.[\w-]+)+/.test(u) ? `https://${u}` : ''; try { return s ? new URL(s).href : null; } catch { return null; } };
+
+export function airportText(vs: Section[]): string {
+  const ps = vs.filter((s) => /^Get in \/ (By )?(plane|air)/i.test(s.path.join(' / '))).flatMap((s) => plain(s.body).split('\n')).filter((x) => x.length > 50);
+  const score = (x: string) => (/\b(metro|subway|underground|bus(es)?|trains?|tram|taxis?|shuttle|S-Bahn|U-Bahn)\b/i.test(x) ? 2 : 0) + (/city|cent(re|er)|downtown|minutes/i.test(x) ? 1 : 0) + (parsePrice(x) ? 2 : 0);
+  const good = ps.filter((x) => score(x) >= 3); return (good.length ? good : ps).join(' ');
+}

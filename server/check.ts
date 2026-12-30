@@ -28,6 +28,7 @@ export async function check(q: string, ai: string, part: string) {
     case 'transport': { const x = await transport(q, ai); r = { ...x, lines: x.lines.map((l) => ({ ...l, refs: l.refs.slice(0, 12), n: l.refs.length })), stations: x.stations.map((s) => s.name).slice(0, 20), airports: x.airports.map((s) => s.name) }; break; }
     case 'programs': { const { items: a, warnings } = await programs(q, ai); r = { warnings, n: a.length, items: a.slice(0, 40).map((p) => `${p.name} [${p.kind}] ${p.priceText ?? ''} ${p.url ?? ''}`), first: a[0] }; break; }
     case 'links': { const u = (await sights(q, '')).items.map((p) => p.website).filter((x): x is string => Boolean(x)).slice(0, 40), s = await pool(u, 10, ok); const bad = u.map((x, i) => [x, s[i]]).filter((x) => x[1] !== 200); r = { n: u.length, ok: u.length - bad.length, bad }; break; }
+    case 'bundle': { const [c, si, fo, sh, sp, tr, pr] = await Promise.all([city(q, ai), sights(q, ai), food(q, ai), shops(q, ai), specialties(q, ai), transport(q, ai), programs(q, ai)]); r = { city: c, sights: si, food: fo, shops: sh, specialties: sp, transport: tr, programs: pr }; break; }
     default: r = { error: 'part?' };
   }
   return { ms: Date.now() - t, ...r };
