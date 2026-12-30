@@ -1,7 +1,7 @@
 import type { City, CityHit, Text } from '../shared/types.js';
 import { guide } from './ai.js';
-import { cached, today, UpstreamError } from './http.js';
-import { plain, sections, trimWords } from './text.js';
+import { cached, distance, today, UpstreamError } from './http.js';
+import { norm, plain, sections, trimWords } from './text.js';
 import { article, claims, entities, imageOf, images, intros, label, qid, searchEntities, sparql, voyage, wikiUrl } from './wiki.js';
 
 const DAY = 864e5;
@@ -15,7 +15,10 @@ export async function search(q: string): Promise<CityHit[]> {
   const co = await entities(ok.map((e) => claims(e, 'P17')[0].id), 'labels');
   const pop = (e: any) => Number(claims(e, 'P1082').at(-1)?.amount ?? 0);
   const score = (e: any) => Object.keys(e.sitelinks ?? {}).length + Math.log10(pop(e) + 1) * 12;
-  return ok.sort((a, b) => score(b) - score(a)).slice(0, 8).map((e) => ({ q: e.id, name: label(e), desc: e.descriptions?.hu?.value ?? e.descriptions?.en?.value ?? '', country: label(co[claims(e, 'P17')[0].id]), lat: claims(e, 'P625')[0].latitude, lon: claims(e, 'P625')[0].longitude, population: pop(e) || null }));
+  // Ugyanaz a város néha két Wikidata-elemként is szerepel (település és községe): az ismertebb marad.
+  const near = (a: any, b: any) => { const x = claims(a, 'P625')[0], y = claims(b, 'P625')[0]; return norm(label(a)) === norm(label(b)) && distance(x.latitude, x.longitude, y.latitude, y.longitude) < 25000; };
+  const uniq = ok.sort((a, b) => score(b) - score(a)).filter((e, i, l) => !l.slice(0, i).some((f) => near(e, f)));
+  return uniq.slice(0, 8).map((e) => ({ q: e.id, name: label(e), desc: e.descriptions?.hu?.value ?? e.descriptions?.en?.value ?? '', country: label(co[claims(e, 'P17')[0].id]), lat: claims(e, 'P625')[0].latitude, lon: claims(e, 'P625')[0].longitude, population: pop(e) || null }));
 }
 export interface Core { q: string; e: any; country: any; name: string; localName: string; lat: number; lon: number; radius: number; voyage: string | null; hu: string | null; en: string | null; regions: { q: string; name: string }[] }
 export const core = (q: string) => cached(`core:${q}`, DAY, async (): Promise<Core> => {

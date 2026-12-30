@@ -1,4 +1,5 @@
 import { aiToken } from './ai.js';
+import { check, checkOn } from './check.js';
 import { city, search } from './city.js';
 import { forget, today, UpstreamError } from './http.js';
 import { overpass, stopsQuery, toPlace } from './osm.js';
@@ -42,6 +43,7 @@ export async function handle(req: Request): Promise<Response> {
         return json(await streets(mode, pts), 200, DATA);
       }
       case 'rating': return json(await rating(text('name'), num('lat', 90), num('lon', 180)));
+      case 'check': if (checkOn()) return json(await check(q(), ai, p.get('part') ?? ''));
       default: return json({ error: 'Nincs ilyen végpont.' }, 404);
     }
   } catch (e) {
