@@ -11,7 +11,7 @@ import { entities, imageOf, images, claims, voyage, wikiUrl } from './wiki.js';
 const PASS = /(?<![\p{L}\p{N}])((?:\p{Lu}[\p{L}\p{N}'’&+-]*\s+(?:\d+\s+)?){1,4}(?:[Cc]ity ?[Cc]ard|[Cc]ard|[Pp]ass|Tourist Ticket|[Tt]ravel ?[Cc]ard)|\p{Lu}[\p{L}]*(?:Card|Pass))(?![\p{L}\p{N}])/gu;
 export const transport = (q: string, ai: string) => cached(`transport:${q}:${Boolean(ai)}`, 216e5, async (): Promise<Transport & { warnings: string[] }> => {
   const c = await core(q); const warnings: string[] = [];
-  const [els, vy] = await Promise.all([overpass(transportQuery(c.lat, c.lon)).catch(() => { warnings.push('vonalak és állomások'); return []; }), c.voyage ? voyage(c.voyage).catch(() => []) : []]);
+  const [els, vy] = await Promise.all([overpass(transportQuery(c.lat, c.lon), c.lat, c.lon).catch(() => { warnings.push('vonalak és állomások'); return []; }), c.voyage ? voyage(c.voyage).catch(() => []) : []]);
   const by: Record<string, { refs: Set<string>; ops: Record<string, number>; nets: Record<string, number> }> = {};
   for (const e of els) { const t = e.tags ?? {}; if (t.type !== 'route' || !t.ref || /flixbus|eurolines|long_distance|international/i.test(`${t.operator} ${t.network} ${t.service}`)) continue; const m = (by[t.route] ??= { refs: new Set(), ops: {}, nets: {} }); m.refs.add(t.ref); for (const o of (t.operator ?? '').split(';').map((x) => x.trim()).filter(Boolean)) m.ops[o] = (m.ops[o] ?? 0) + 1; if (t.network) m.nets[t.network] = (m.nets[t.network] ?? 0) + 1; }
   const top = (r: Record<string, number>, n: number) => Object.entries(r).sort((a, b) => b[1] - a[1]).slice(0, n).map((x) => x[0]);

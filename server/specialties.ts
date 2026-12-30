@@ -14,8 +14,8 @@ const CULTURE = ['Q132241', 'Q11639', 'Q188451', 'Q82821', 'Q59198'];
 const v = (a: string[]) => a.map((x) => `wd:${x}`).join(' ');
 const body = `?i wikibase:sitelinks ?sl. OPTIONAL{?i wdt:P18 ?im} OPTIONAL{?i rdfs:label ?h FILTER(LANG(?h)="hu")} OPTIONAL{?i rdfs:label ?e FILTER(LANG(?e)="en")} OPTIONAL{?i wdt:P1705 ?nat} OPTIONAL{?i wdt:P1843 ?nat} OPTIONAL{?a schema:about ?i; schema:isPartOf <https://hu.wikipedia.org/>; schema:name ?ht} OPTIONAL{?b schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?et} OPTIONAL{?i wdt:P527|wdt:P186 ?g. ?g rdfs:label ?gl FILTER(LANG(?gl)="hu")} OPTIONAL{?i wdt:P31|wdt:P279 ?k. ?k rdfs:label ?kl FILTER(LANG(?kl)="en")}`;
 const sel = `SELECT ?i ?pl ?sl ?root (SAMPLE(?im) AS ?img) (SAMPLE(?h) AS ?hu) (SAMPLE(?e) AS ?en) (SAMPLE(?nat) AS ?orig) (SAMPLE(?ht) AS ?huT) (SAMPLE(?et) AS ?enT) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?ing) (GROUP_CONCAT(DISTINCT ?kl;separator="|") AS ?kinds)`;
-const near = (places: string[], roots: string[], rel = 'wdt:P495|wdt:P1071|wdt:P2341') => `${sel} WHERE { { SELECT DISTINCT ?i ?pl ?root WHERE { { SELECT DISTINCT ?i ?pl WHERE { VALUES ?pl {${v(places)}} ?i ${rel} ?pl. ?i wikibase:sitelinks ?s. FILTER(?s>=1) } ORDER BY DESC(?s) LIMIT 1500 } hint:Prior hint:runFirst true. VALUES ?root {${v(roots)}} ?i wdt:P31|wdt:P279 ?c0. ?c0 wdt:P279* ?root. } LIMIT 250 } ${body} } GROUP BY ?i ?pl ?sl ?root`;
-const country = (c: string, cls: string[], min: number) => `${sel} WHERE { { SELECT DISTINCT ?i ?pl ?root WHERE { VALUES ?pl {wd:${c}} VALUES ?root {${v(cls)}} ?i wdt:P31|wdt:P279 ?root. ?i wdt:P495|wdt:P2341 ?pl. ?i wikibase:sitelinks ?s. FILTER(?s>=${min}) } ORDER BY DESC(?s) LIMIT 90 } ${body} } GROUP BY ?i ?pl ?sl ?root`;
+const near = (places: string[], roots: string[], rel = 'wdt:P495|wdt:P1071|wdt:P2341') => `${sel} WHERE { hint:Query hint:optimizer "None". VALUES ?pl {${v(places)}} ?i ${rel} ?pl. ?i wikibase:sitelinks ?s0. FILTER(?s0>=1) ?i wdt:P31|wdt:P279 ?c0. ?c0 wdt:P279* ?root. FILTER(?root IN (${roots.map((x) => `wd:${x}`).join(',')})) ${body} } GROUP BY ?i ?pl ?sl ?root LIMIT 300`;
+const country = (c: string, cls: string[], min: number) => `${sel} WHERE { hint:Query hint:optimizer "None". { SELECT DISTINCT ?i ?root WHERE { ?i wdt:P495|wdt:P2341 wd:${c}. ?i wikibase:sitelinks ?s. FILTER(?s>=${min}) ?i wdt:P31|wdt:P279 ?root. FILTER(?root IN (${cls.map((x) => `wd:${x}`).join(',')})) } ORDER BY DESC(?s) LIMIT 90 } BIND(wd:${c} AS ?pl) ${body} } GROUP BY ?i ?pl ?sl ?root`;
 
 const foodType = (k: string) => (/drink|beverage|wine|beer|liqueur|spirit|coffee|cocktail|juice/i.test(k) ? 'Ital' : /dessert|cake|sweet|confection|biscuit|cookie|doughnut|ice cream|torte/i.test(k) ? 'Desszert és sütemény' : /bread|pastry|baked|bun|roll/i.test(k) ? 'Péksütemény' : /cheese|sausage|ham|ingredient|condiment|spice|oil|sauce|meat product|honey|cultivar/i.test(k) ? 'Alapanyag' : /street food|sandwich|fast food|snack/i.test(k) ? 'Street food' : 'Hagyományos étel');
 const prodType = (k: string) => (/ceramic|porcelain|pottery|tile|earthenware/i.test(k) ? 'Kerámia' : /textile|lace|fabric|carpet|embroid/i.test(k) ? 'Textília' : /cloth|costume|garment|dress|hat|shoe|footwear|shawl|accessor/i.test(k) ? 'Viselet és kiegészítő' : /jewel/i.test(k) ? 'Ékszer' : /instrument/i.test(k) ? 'Hangszer' : 'Kézműves termék');
@@ -23,7 +23,8 @@ const cultType = (k: string) => (/festival|carnival|event|holiday|celebration/i.
 
 export const specialties = (q: string, ai: string) => cached(`spec:${q}:${Boolean(ai)}`, 216e5, async (): Promise<{ items: Specialty[]; warnings: string[] }> => {
   const c = await core(q), cq = c.country.id, local = [q, ...c.regions.map((r) => r.q)]; const warnings: string[] = [];
-  const run = (group: SpecGroup, query: string, what: string) => sparql(query).then((r) => r.map((x) => ({ ...x, group }) as Record<string, string>)).catch(() => { warnings.push(what); return [] as Record<string, string>[]; });
+  const venues = Promise.all([food(q, '').then((r) => r.items).catch(() => [] as Place[]), shops(q, '').then((r) => r.items).catch(() => [] as Place[])]);
+  const run = (group: SpecGroup, query: string, what: string) => sparql(query).then((r) => r.map((x) => ({ ...x, group }) as Record<string, string>)).catch((e) => { console.error(what, e.message); warnings.push(what); return [] as Record<string, string>[]; });
   const [a, b, d, e, f, vy, art, ls] = await Promise.all([
     run('food', near(local, FOOD), 'helyi ételek'), run('food', country(cq, FOOD_DIRECT, 8), 'országos ételek'),
     run('product', near(local, PRODUCT), 'helyi termékek'), run('culture', near(local, CULTURE), 'helyi hagyományok').then(async (x) => [...x, ...(await run('culture', near([q], ['Q132241', 'Q82821'], 'wdt:P276|wdt:P131'), 'helyi fesztiválok'))]),
@@ -52,9 +53,9 @@ export const specialties = (q: string, ai: string) => cached(`spec:${q}:${Boolea
   const score = (s: Specialty) => (s.mentioned ? 100 : 0) + (s.level === 'city' ? 80 : s.level === 'region' ? 45 : 0) + Math.min(s.fame, 60);
   const per: Record<string, number> = {}; const cap = { food: 48, product: 30, culture: 36 };
   const list = [...by.values()].filter((x) => x.r.enT || x.r.huT || x.r.img || x.r.wv).sort((x, y) => score(y.s) - score(x.s)).filter((x) => (per[x.s.group] = (per[x.s.group] ?? 0) + 1) <= cap[x.s.group]);
-  const [im, hu, en, fo, sh] = await Promise.all([
+  const [fo, sh] = await venues;
+  const [im, hu, en] = await Promise.all([
     images(list.map((x) => x.r.img ?? '').filter(Boolean)).catch(() => new Map()), intros('hu', list.map((x) => x.r.huT).filter(Boolean), 70).catch(() => new Map<string, Text>()), intros('en', list.map((x) => x.r.enT).filter(Boolean), 70).catch(() => new Map<string, Text>()),
-    food(q, '').then((r) => r.items).catch(() => [] as Place[]), shops(q, '').then((r) => r.items).catch(() => [] as Place[]),
   ]);
   const has = (p: Place, ns: string[]) => { const t = ` ${norm([p.name, p.desc?.text ?? '', p.cuisine.join(' '), p.tags.join(' ')].join(' '))} `; return ns.some((x) => t.includes(` ${x} `)); };
   const TAG: Record<string, RegExp> = { Kerámia: /shop:(pottery|porcelain)|craft:pottery/, Ékszer: /shop:jewelry|craft:(jeweller|goldsmith)/, 'Kézműves termék': /shop:(craft|crafts|gift|glass)|craft:(handicraft|glassblower|basket_maker)/, Textília: /craft:(weaver|embroiderer)/, 'Viselet és kiegészítő': /shop:leather|craft:(leather|shoemaker)/ };

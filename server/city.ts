@@ -61,7 +61,7 @@ export async function city(q: string, ai: string): Promise<City> {
       const g = await guide(ai, c.name, src);
       const mk = (k: string, wiki: boolean): Text | null => (g[k] ? { text: g[k], lang: 'hu', ai: true, source: wiki ? 'Wikipédia és Wikivoyage' : 'Wikivoyage', url: wiki && c.en ? wikiUrl('en', c.en) : c.voyage ? wikiUrl('en', c.voyage, 'wikivoyage') : wikiUrl('en', c.en ?? c.name) } : null);
       intro = mk('intro', true) ?? intro; for (const k of Object.keys(TITLES)) found[k] = mk(k, k === 'history' || k === 'architecture') ?? found[k];
-    } catch { /* AI nélkül az eredeti forrásszöveg marad */ }
+    } catch (e) { console.error('AI', (e as Error).message); /* AI nélkül az eredeti forrásszöveg marad */ }
   }
   const cu = refs[curr[0]], z = refs[tz[0]];
   return {

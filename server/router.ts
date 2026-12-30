@@ -32,7 +32,7 @@ export async function handle(req: Request): Promise<Response> {
       case 'specialties': return await data((id) => specialties(id, ai));
       case 'transport': return await data((id) => transport(id, ai));
       case 'programs': { const d = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(p.get(k) ?? '') ? p.get(k)! : undefined); return await data((id) => programs(id, ai, d('from'), d('to'))); }
-      case 'stops': { const e = await overpass(stopsQuery(num('lat', 90), num('lon', 180)), 20000); return json(e.map((x) => toPlace(x, x.tags?.highway ? 'bus' : 'train')).filter(Boolean), 200, DATA); }
+      case 'stops': { const la = num('lat', 90), lo = num('lon', 180), e = await overpass(stopsQuery(la, lo), la, lo, 20000); return json(e.map((x) => toPlace(x, x.tags?.highway ? 'bus' : 'train')).filter(Boolean), 200, DATA); }
       case 'geocode': return json(await geocode(text('text'), num('lat', 90), num('lon', 180)), 200, DATA);
       case 'route': {
         const pts = (p.get('pts') ?? '').split(';').map((s) => { const [lat, lon] = s.split(',').map(Number); return { lat, lon }; });

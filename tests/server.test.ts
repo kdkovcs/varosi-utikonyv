@@ -42,3 +42,12 @@ describe('egyéb', () => {
   it('AI-szöveg számai csak a forrásból jöhetnek', () => { expect(grounded('1900-ban épült, 12 m', 'Built in 1900, 12 m')).toBe(true); expect(grounded('1901-ben', 'Built in 1900')).toBe(false); });
   it('hibás paraméterek', async () => { const s = async (u: string) => (await handle(new Request(`http://x/api/${u}`))).status; expect(await s('city?q=Q1;drop')).toBe(400); expect(await s('route?pts=1,2')).toBe(400); expect(await s('stops?lat=&lon=1')).toBe(400); expect(await s('nincs')).toBe(404); });
 });
+
+describe('útbaigazítás', () => {
+  it('magyarul, értelmetlen utcanév nélkül', async () => {
+    const { guidance } = await import('../server/route');
+    expect(guidance({ type: 10, street_names: ['walkway'] })).toBe('Fordulj jobbra');
+    expect(guidance({ type: 15, street_names: ['Carrer de Moratín', 'Calle de Moratín'] })).toBe('Fordulj balra: Carrer de Moratín');
+    expect(guidance({ type: 5, street_names: ['X'] })).toBe('Megérkeztél, a cél jobbra van');
+  });
+});

@@ -28,7 +28,7 @@ export async function getJson<T = any>(url: string, { service, timeout = 25000, 
       const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeout), headers: { 'User-Agent': userAgent(), Accept: 'application/json', ...(init.headers as object) } });
       if (res.ok) return (await res.json()) as T;
       status = res.status;
-      detail = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160);
+      detail = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 400);
       const ra = Number(res.headers.get('retry-after'));
       if (ra) wait = ra * 1000;
     } catch (e) { detail = (e as Error).name; }

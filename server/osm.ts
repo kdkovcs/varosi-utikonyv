@@ -3,15 +3,22 @@ import { gate, getJson, today, UpstreamError } from './http.js';
 import { safeUrl } from './text.js';
 
 export interface El { type: 'node' | 'way' | 'relation'; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }
-/** Overpass-kiszolgálók sorrendben. Az overpass-api.de szándékosan hiányzik: az üzemeltető appok kiszolgálására nem ajánlja. */
-const HOSTS = (process.env.OVERPASS_URLS || 'https://overpass.private.coffee/api/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter').split(',');
+/**
+ * Overpass-kiszolgálók sorrendben. Az overpass-api.de szándékosan hiányzik: az üzemeltető appok kiszolgálására nem ajánlja.
+ * Az ovp.dresel.systems földrészenként külön címen fut, ezért a hely alapján választunk közülük.
+ */
+const region = (lat: number, lon: number) => (lat > 34 && lon > -32 && lon < 45 ? '' : lon < -30 ? (lat > 24 ? '-na' : lat > 7 && lon < -58 ? '-ca' : '-sa') : lon < 55 && lat < 37.5 && !(lat > 12 && lon > 34.2) && !(lat > 29 && lon > 34) ? '-af' : lat < -8 && lon > 110 ? '-oc' : '-as');
+const hosts = (lat: number, lon: number) => (process.env.OVERPASS_URLS || `https://overpass.private.coffee/api/interpreter,https://ovp.dresel.systems/api${region(lat, lon)}/interpreter,https://maps.vk.com/osm/tools/overpass/api/interpreter`).split(',');
 const SVC = 'OpenStreetMap (Overpass)';
 /** Az első kiszolgáló kap előnyt; ha hibázik vagy lassú, a következő is elindul, és a gyorsabb válasz számít. */
-export async function overpass(ql: string, timeout = 28000, lead = 11000): Promise<El[]> {
+export async function overpass(ql: string, lat: number, lon: number, timeout = 28000, lead = 9000): Promise<El[]> {
+  const HOSTS = hosts(lat, lon);
   const one = async (h: string) => {
     await gate(h, 300);
     const r = await getJson<any>(h, { service: SVC, timeout, retries: 0, init: { method: 'POST', body: new URLSearchParams({ data: ql }) } });
     if (r.remark && /error/i.test(r.remark) && !r.elements?.length) throw new UpstreamError(SVC, 504, r.remark.slice(0, 120));
+    // Kontinenskivonatnál az üres válasz azt is jelentheti, hogy a város másik kivonatban van.
+    if (h.includes('dresel') && !r.elements?.length) throw new UpstreamError(SVC, 404, 'üres kivonat');
     return r.elements as El[];
   };
   return new Promise((ok, bad) => {
