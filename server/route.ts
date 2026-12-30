@@ -41,7 +41,13 @@ const DIR: Record<string, string> = { DEPART: 'Indulás', LEFT: 'Balra', RIGHT: 
 
 export async function geocode(q: string, lat: number, lon: number) {
   const a = 0.35, o = a / Math.max(0.2, Math.cos((lat * Math.PI) / 180)); // kb. 40 km-es körzet
-  const r = await getJson<any>(`https://photon.komoot.io/api/?${new URLSearchParams({ q, lat: String(lat), lon: String(lon), zoom: '11', location_bias_scale: '0.1', limit: '12', bbox: [lon - o, lat - a, lon + o, lat + a].map((x) => x.toFixed(4)).join(',') })}`, { service: 'Photon' });
+  /** Ha a Photon nem válaszol: Nominatim. Csak elküldött keresésre hívjuk (gépelés közben nem), másodpercenként legfeljebb egyszer. */
+  const nominatim = async () => {
+    await gate('nominatim', 1100);
+    const n = await getJson<any[]>(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q, format: 'jsonv2', addressdetails: '1', limit: '10', 'accept-language': 'hu', bounded: '1', viewbox: [lon - o, lat + a, lon + o, lat - a].map((x) => x.toFixed(4)).join(',') })}`, { service: 'Nominatim', timeout: 10000, retries: 0 });
+    return { features: n.map((x) => ({ properties: { name: x.name, street: x.address?.road, housenumber: x.address?.house_number, postcode: x.address?.postcode, city: x.address?.city ?? x.address?.town ?? x.address?.village, country: x.address?.country, osm_key: x.category }, geometry: { coordinates: [Number(x.lon), Number(x.lat)] } })) };
+  };
+  const r = await getJson<any>(`https://photon.komoot.io/api/?${new URLSearchParams({ q, lat: String(lat), lon: String(lon), zoom: '11', location_bias_scale: '0.1', limit: '12', bbox: [lon - o, lat - a, lon + o, lat + a].map((x) => x.toFixed(4)).join(',') })}`, { service: 'Photon', timeout: 5000, retries: 0 }).catch((e) => { console.error('geocode', e.message); return nominatim(); });
   const seen = new Set<string>();
   return (r.features ?? []).map((f: any) => { const p = f.properties; const ad = [[p.street, p.housenumber].filter(Boolean).join(' '), [p.postcode, p.city].filter(Boolean).join(' '), p.country].filter(Boolean).join(', '); return { name: p.name || ad, address: ad, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], hotel: p.osm_key === 'tourism' }; }).filter((x: any) => { const k = `${x.name}|${x.address}`; return !seen.has(k) && Boolean(seen.add(k)); });
 }

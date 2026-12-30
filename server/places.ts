@@ -150,7 +150,7 @@ export const shops = hungarian('shops', (q) => listed(`shops:${q}`, async (): Pr
   const c = await core(q); const warnings: string[] = []; const [osm, ls] = await Promise.all([overpass(shopQuery(Math.min(c.radius, 6000), c.lat, c.lon), c.lat, c.lon).catch(() => { warnings.push(OSM); return []; }), listings(c)]);
   if (!osm.length && !ls.length) throw new UpstreamError(OSM, 504);
   const o = osm.map((e) => toPlace(e, e.tags?.amenity === 'marketplace' ? 'market' : 'shop')).filter((p): p is Place => Boolean(p));
-  const wv = ls.filter((l) => l.kind === 'buy').map((l) => l.place).filter((p) => p.lat == null || distance(c.lat, c.lon, p.lat, p.lon!) < 45000);
+  const wv = ls.filter((l) => l.kind === 'buy' && !/\b(spar|aldi|lidl|tesco|penny|carrefour|mercadona|discount store|supermarket|hypermarket)\b/i.test(l.place.name)).map((l) => l.place).filter((p) => p.lat == null || distance(c.lat, c.lon, p.lat, p.lon!) < 45000);
   let all = dedupe([...wv, ...o]); const rank = (p: Place) => (p.editorial ? 14 : 0) + (p.tags.some((t) => t.startsWith('craft:')) ? 6 : 0) + (p.category === 'market' ? 5 : 0) + full(p) * 1.5;
   all = all.sort((a, b) => rank(b) - rank(a)).slice(0, 150);
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());

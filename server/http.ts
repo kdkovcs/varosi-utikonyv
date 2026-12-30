@@ -31,7 +31,7 @@ export async function getJson<T = any>(url: string, { service, timeout = 25000, 
       detail = (await res.text()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 400);
       const ra = Number(res.headers.get('retry-after'));
       if (ra) wait = ra * 1000;
-    } catch (e) { detail = (e as Error).name; }
+    } catch (e) { detail = `${(e as Error).name} ${(e as any).cause?.code ?? ''}`; }
     // 4xx: elutasítás, nem próbáljuk újra (kivéve 429, ha rövid a várakozás)
     const retry = status === 0 || status === 429 || status >= 500;
     if (!retry || attempt >= retries || wait > 8000) throw new UpstreamError(service, status, detail);

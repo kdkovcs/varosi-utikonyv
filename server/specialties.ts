@@ -42,7 +42,7 @@ export const specialties = (q: string, ai: string) => cached(`spec:${q}:${Boolea
   const cityText = ` ${norm([...vy.map((p) => plain(p.text)), ...art.map((s) => s.text)].join(' '))} `;
   const rank = { city: 0, region: 1, country: 2 }; const by = new Map<string, { r: Record<string, string>; s: Specialty }>();
   for (const r of [...a, ...h, ...b, ...g, ...d, ...e, ...f]) {
-    const id = qid(r.i), pl = qid(r.pl), level = pl === q ? 'city' : pl === cq ? 'country' : 'region', label0 = r.hu ?? r.en, name = label0 && label0.charAt(0).toUpperCase() + label0.slice(1); if (!name || /^Q\d+$/.test(name)) continue;
+    const id = qid(r.i), pl = qid(r.pl), level = pl === q ? 'city' : pl === cq ? 'country' : 'region', label0 = r.hu ?? r.en, name = label0 && label0.charAt(0).toUpperCase() + label0.slice(1); if (!name || /^(Q\d+$|\d|[IVXLC]+\.\s)/.test(name)) continue;
     const k = r.kinds ?? ''; if (dq.includes(id) && !FOODISH.test(k)) continue; if (/restaurant|company|brand|enterprise|organi[sz]ation|building|museum|album|film|brewery|business|street|venue|edition|recurring sporting|sports/i.test(k)) continue;
     if (level === 'region' && pl !== cq && !c.regions.some((x) => x.q === pl) && !dq.includes(id)) continue;
     if (r.group === 'culture' && level === 'country' && /music/i.test(k) && !/folk|traditional|dance/i.test(k)) continue;
@@ -58,7 +58,7 @@ export const specialties = (q: string, ai: string) => cached(`spec:${q}:${Boolea
   }
   const score = (s: Specialty) => (s.mentioned ? 100 : 0) + (s.level === 'city' ? 80 : s.level === 'region' ? 45 : 0) + Math.min(s.fame, 60);
   const per: Record<string, number> = {}; const cap = { food: 48, product: 30, culture: 36 };
-  const list = [...by.values()].filter((x) => x.r.enT || x.r.huT || x.r.img || x.r.wv).sort((x, y) => score(y.s) - score(x.s)).filter((x) => (per[x.s.group] = (per[x.s.group] ?? 0) + 1) <= cap[x.s.group]);
+  const list = [...by.values()].filter((x) => x.r.enT || x.r.huT || (x.r.img && x.s.group === 'food') || x.r.wv).sort((x, y) => score(y.s) - score(x.s)).filter((x) => (per[x.s.group] = (per[x.s.group] ?? 0) + 1) <= cap[x.s.group]);
   const [fo, sh] = await venues;
   const [im, hu, en] = await Promise.all([
     images(list.map((x) => x.r.img ?? '').filter(Boolean)).catch(() => new Map()), intros('hu', list.map((x) => x.r.huT).filter(Boolean), 70).catch(() => new Map<string, Text>()), intros('en', list.map((x) => x.r.enT).filter(Boolean), 70).catch(() => new Map<string, Text>()),
