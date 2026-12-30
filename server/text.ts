@@ -29,7 +29,7 @@ function splitTop(s: string) {
   }
   parts.push(s.slice(last)); return parts;
 }
-const ENT: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&ndash;': '–', '&mdash;': '—', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&euro;': '€', '&pound;': '£' };
+const ENT: Record<string, string> = { '&nbsp;': ' ', '&amp;': '&', '&ndash;': '–', '&mdash;': '—', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&euro;': '€', '&pound;': '£', '&yen;': '¥', '&deg;': '°', '&eacute;': 'é', '&hellip;': '…', '&minus;': '−', '&thinsp;': ' ', '&ensp;': ' ', '&frac12;': '½' };
 export function plain(src: string): string {
   let s = src.replace(/<!--[\s\S]*?-->/g, '').replace(/<ref[^>]*\/>/g, '').replace(/<ref[\s\S]*?<\/ref>/g, '').replace(/<gallery[\s\S]*?<\/gallery>/gi, '');
   // Pénznem- és mértékegység-sablonok értékét megtartjuk, a többi sablon kiesik.
@@ -89,10 +89,10 @@ export function freeTimes(t?: string | null): string | null {
   return s.length ? s.join(' ').trim() : null;
 }
 export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-export const safeUrl = (u?: string | null): string | null => { if (!u) return null; const s = /^https?:\/\//i.test(u) ? u : /^[\w-]+(\.[\w-]+)+/.test(u) ? `https://${u}` : ''; try { return s ? new URL(s).href : null; } catch { return null; } };
+export const safeUrl = (u?: string | null): string | null => { if (!u) return null; const s = /^https?:\/\//i.test(u) ? u : /^[\w-]+(\.[\w-]+)+/.test(u) ? `https://${u}` : ''; try { return s && !/\.(jpe?g|png|gif|webp|svg)$|\/\/([\w-]+\.)*(wikipedia|wikimedia|openstreetmap)\.(org|hu)\//i.test(s) ? new URL(s).href : null; } catch { return null; } };
 
 export function airportText(vs: Section[]): string {
   const ps = vs.filter((s) => /^Get in \/ (By )?(plane|air)/i.test(s.path.join(' / '))).flatMap((s) => plain(s.body).split('\n')).filter((x) => x.length > 50);
   const score = (x: string) => (/\b(metro|subway|underground|bus(es)?|trains?|tram|taxis?|shuttle|S-Bahn|U-Bahn)\b/i.test(x) ? 2 : 0) + (/city|cent(re|er)|downtown|minutes/i.test(x) ? 1 : 0) + (parsePrice(x) ? 2 : 0);
-  const good = ps.filter((x) => score(x) >= 3); return (good.length ? good : ps).join(' ');
+  const good = ps.filter((x) => score(x) >= 3).map((x, i) => ({ x, i, s: score(x) - (/hours? (out|away)|if no flight|other airports?|budget airlines?/i.test(x) ? 3 : 0) })).sort((a, b) => b.s - a.s || a.i - b.i).map((v) => v.x); return (good.length ? good : ps).join(' ');
 }

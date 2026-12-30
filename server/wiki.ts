@@ -74,3 +74,10 @@ export async function images(files: string[]): Promise<Map<string, Img>> {
 export const fileName = (s: string) => { let f = s; try { f = decodeURIComponent(s); } catch { /* marad az eredeti */ } return f.replace(/^.*(?:Special:FilePath\/|File:)/i, '').replace(/_/g, ' ').split(/[?#]/)[0].trim(); };
 const norm = (t: string) => { const f = fileName(t); return f.charAt(0).toUpperCase() + f.slice(1); };
 export const imageOf = (m: Map<string, Img>, f?: string | null) => (f ? m.get(norm(f)) ?? null : null);
+
+/** Angol Wikipédia-címek Wikidata-azonosítói; a nem létező címek kimaradnak. */
+export async function titleIds(titles: string[]): Promise<string[]> {
+  const out: string[] = [];
+  await pool(chunk([...new Set(titles)], 50), 3, async (c) => { const r = await getJson<any>(api('en.wikipedia.org', { action: 'query', prop: 'pageprops', ppprop: 'wikibase_item', redirects: '1', titles: c.join('|') }), { service: 'Wikipédia' }); for (const p of r.query?.pages ?? []) if (p.pageprops?.wikibase_item) out.push(p.pageprops.wikibase_item); });
+  return [...new Set(out)];
+}

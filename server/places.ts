@@ -79,7 +79,7 @@ async function known(c: Core): Promise<Place[]> {
   });
 }
 /** A Wikivoyage néha magát az ételt sorolja fel étteremként (például „Paella”). Ezek a helyi különlegességekhez tartoznak. */
-export const isDish = (l: Listing) => (l.kind === 'eat' || l.kind === 'drink') && l.place.lat == null && !l.place.address && !l.place.phone && !l.place.website && !l.place.hoursText && !l.place.priceText;
+export const isDish = (l: Listing) => (l.kind === 'eat' || l.kind === 'drink') && l.place.lat == null && !l.place.address && !l.place.phone && !l.place.website && !l.place.hoursText && !l.place.priceText && !/restaurant|izakaya|\b(bars?|pub|atmosphere|menu|staff|chain|located|eatery|district|prices?|meals|waiters?|owner|junction|open)\b|[¥€£$]\s?\d/i.test(l.place.desc?.text ?? '');
 const full = (p: Place) => [p.hours, p.website, p.fee, p.address, p.desc, p.hoursText].filter(Boolean).length;
 async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Promise<Place[]> {
   const imgs = await images(list.map((p) => (p.wikidata && m.get(p.wikidata)?.img) || p.tags.find((t) => t.startsWith('img:'))?.slice(4) || '').filter(Boolean)).catch(() => new Map());
@@ -94,7 +94,8 @@ async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Pr
     const pt = p.lat == null ? /Point\(([-\d.]+) ([-\d.]+)\)/.exec(w?.co ?? '') : null, kind = p.category === 'historic' && !p.sources.some((s) => s.name === OSM) ? KINDS.find(([re]) => re.test(w?.kinds ?? ''))?.[1] : undefined;
     const alt = [...p.altNames, ...(w?.hu && w.hu !== p.name ? [w.hu] : [])];
     // A Wikidata-azonosító stabil, így a kedvencek akkor is megmaradnak, ha máskor más forrásból jön a hely.
-    return { ...p, ...(pt ? { lat: Number(pt[2]), lon: Number(pt[1]) } : {}), category: kind ?? p.category, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? safeUrl(w?.web), altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
+    const latin = !/\p{Script=Latin}/u.test(p.name) ? [w?.hu, ...p.altNames, w?.enT].find((x) => x && /\p{Script=Latin}/u.test(x)) : undefined; if (latin) { alt.unshift(p.name); }
+    return { ...p, ...(latin ? { name: latin } : {}), ...(pt ? { lat: Number(pt[2]), lon: Number(pt[1]) } : {}), category: kind ?? p.category, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? safeUrl(w?.web), altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
   });
 }
 /** A biztosan megszűnt weboldalakat (404, 410, nem létező domain) kivesszük. A robotokat tiltó oldalak (403) maradnak, böngészőben működnek. */
