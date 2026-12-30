@@ -27,7 +27,7 @@ export interface CityHit { q: string; name: string; desc: string; country: strin
 export interface City {
   q: string; name: string; localName: string; country: string; countryCode: string | null; countryQ: string | null;
   lat: number; lon: number; radius: number; population: number | null; image: Img | null;
-  languages: string[]; currency: { name: string; code: string } | null; timezone: string | null;
+  languages: string[]; currency: { name: string; code: string } | null; timezone: string | null; tz: string | null;
   intro: Text | null; sections: { key: string; title: string; body: Text }[];
   website: string | null; sources: Source[]; checked: string; aiAvailable: boolean;
 }

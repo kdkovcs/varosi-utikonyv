@@ -24,7 +24,8 @@
     "maplibre-gl": "^6.23.1",
     "opening_hours": "^3.17.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tz-lookup": "^6.1.25"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -1,4 +1,5 @@
 import type { City, CityHit, Text } from '../shared/types.js';
+import tzlookup from 'tz-lookup';
 import { guide } from './ai.js';
 import { cached, distance, today, UpstreamError } from './http.js';
 import { airportText, norm, plain, sections, trimWords } from './text.js';
@@ -67,8 +68,10 @@ export async function city(q: string, ai: string): Promise<City> {
   return {
     q, name: c.name, localName: c.localName, country: label(c.country), countryCode: claims(c.country, 'P297')[0]?.toLowerCase() ?? null, countryQ: c.country.id, lat: c.lat, lon: c.lon, radius: c.radius,
     population: Number(claims(es, 'P1082').at(-1)?.amount ?? 0) || null, image: imageOf(img, claims(es, 'P18')[0]), languages: [...new Set(own.slice(0, 4).map((i) => label(refs[i])))],
-    currency: cu ? { name: label(cu), code: claims(cu, 'P498')[0] ?? '' } : null, timezone: z ? label(z) : null, intro,
+    currency: cu ? { name: label(cu), code: claims(cu, 'P498')[0] ?? '' } : null, timezone: z ? label(z) : null, tz: zone(c.lat, c.lon), intro,
     sections: Object.keys(TITLES).filter((k) => found[k]).map((k) => ({ key: k, title: TITLES[k], body: found[k]! })), website: claims(es, 'P856')[0] ?? null,
     sources: [{ name: 'Wikidata', url: `https://www.wikidata.org/wiki/${q}` }, ...(c.hu ? [{ name: 'Wikipédia (magyar)', url: wikiUrl('hu', c.hu) }] : []), ...(c.en ? [{ name: 'Wikipédia (angol)', url: wikiUrl('en', c.en) }] : []), ...(c.voyage ? [{ name: 'Wikivoyage (angol)', url: wikiUrl('en', c.voyage, 'wikivoyage'), date: vy[0]?.date }] : [])], checked: today(), aiAvailable: Boolean(ai),
   };
 }
+/** IANA-időzóna a koordinátából: a menetrendi idők így a város helyi ideje szerint látszanak. */
+const zone = (lat: number, lon: number): string | null => { try { return tzlookup(lat, lon); } catch { return null; } };

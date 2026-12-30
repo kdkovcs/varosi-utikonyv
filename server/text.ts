@@ -82,7 +82,7 @@ export function parsePrice(text: string | null | undefined): Price | null {
   const a = n(m[1]), b = n(m[2]); if (!Number.isFinite(a) || a <= 0) return null;
   return { min: a, max: Number.isFinite(b) && b > a ? b : a, currency: cur[1] };
 }
-export const isFree = (t?: string | null) => Boolean(t && /^\W*(free|ingyenes|gratis|no charge|no fee|free entry|free admission)\b/i.test(t) && !/\bfor\b|under|children|with/i.test(t.split(/[.,;]/)[0]));
+export const isFree = (t?: string | null) => Boolean(t && /^\W*(free|ingyenes|gratis|no charge|no fee|(admission|entry|entrance)( fee)? (is )?free)\b/i.test(t) && !/\bfor\b|under|children|with/i.test(t.split(/[.,;]/)[0]));
 export function freeTimes(t?: string | null): string | null {
   if (!t) return null;
   const s = t.split(/(?<=[.;])\s+|,\s+(?=free)/i).filter((x) => /\bfree\b/i.test(x) && /\b(mon|tue|wed|thu|fri|sat|sun|day|first|last|after|before|month|evening|hour|holiday|(mo|tu|we|th|fr|sa|su)\b)/i.test(x));

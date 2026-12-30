@@ -95,7 +95,7 @@ async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Pr
     const alt = [...p.altNames, ...(w?.hu && w.hu !== p.name ? [w.hu] : [])];
     // A Wikidata-azonosító stabil, így a kedvencek akkor is megmaradnak, ha máskor más forrásból jön a hely.
     const latin = !/\p{Script=Latin}/u.test(p.name) ? [w?.hu, ...p.altNames, w?.enT].find((x) => x && /\p{Script=Latin}/u.test(x)) : undefined; if (latin) { alt.unshift(p.name); }
-    return { ...p, ...(latin ? { name: latin } : {}), ...(pt ? { lat: Number(pt[2]), lon: Number(pt[1]) } : {}), category: kind ?? p.category, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? safeUrl(w?.web), altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
+    return { ...p, ...(latin ? { name: latin } : {}), ...(pt ? { lat: Number(pt[2]), lon: Number(pt[1]) } : {}), category: kind ?? p.category, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? safeUrl(w?.web), altNames: [...new Set(latin ? alt : w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].filter((x) => x !== (latin ?? p.name)).slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
   });
 }
 /** A biztosan megszűnt weboldalakat (404, 410, nem létező domain) kivesszük. A robotokat tiltó oldalak (403) maradnak, böngészőben működnek. */
@@ -121,7 +121,7 @@ export const sights = hungarian('sights', (q) => listed(`sights:${q}`, async ():
   const wv = ls.filter((l) => l.kind === 'see' || (l.kind === 'do' && l.place.lat != null)).map((l) => l.place).filter((p) => !far(p));
   let all = dedupe([...fromOsm.sort((a, b) => Number(Boolean(b.wikidata)) - Number(Boolean(a.wikidata)) || full(b) - full(a)), ...wd, ...wv]);
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
-  const rank = (p: Place) => (m.get(p.wikidata ?? '')?.sl ?? 0) * 1.0 + (p.editorial ? 12 : 0) + full(p) * 1.5 + (p.wikidata && m.get(p.wikidata)?.img ? 3 : 0);
+  const rank = (p: Place) => (m.get(p.wikidata ?? '')?.sl ?? 0) * (/universit|stadium|railway station|metro station|hospital|orchestra|choir|broadcaster|government|ministry|company/i.test(m.get(p.wikidata ?? '')?.kinds ?? '') ? 0.35 : 1) + (p.editorial ? 12 : 0) + full(p) * 1.5 + (p.wikidata && m.get(p.wikidata)?.img ? 3 : 0);
   all.sort((a, b) => rank(b) - rank(a));
   // Kategóriánként is marad elég találat, hogy a templomok és szobrok ne szorítsák ki a többit.
   const keep = new Set(all.slice(0, 170)); const per: Record<string, number> = {}; for (const p of all) { per[p.category] = (per[p.category] ?? 0) + 1; if (per[p.category] <= 14 && rank(p) > 5) keep.add(p); } for (const p of all) if (p.editorial && keep.size < 330) keep.add(p);

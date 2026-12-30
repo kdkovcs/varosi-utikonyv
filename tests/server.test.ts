@@ -51,3 +51,11 @@ describe('útbaigazítás', () => {
     expect(guidance({ type: 5, street_names: ['X'] })).toBe('Megérkeztél, a cél jobbra van');
   });
 });
+
+describe('városi idő', () => {
+  it('a megadott helyi időt a város időzónájában érti', async () => {
+    const { cityTime } = await import('../src/lib');
+    expect(cityTime('2027-03-15T09:30', 'Asia/Tokyo').toISOString()).toBe('2027-03-15T00:30:00.000Z');
+    expect(cityTime('2027-07-15T09:30', 'Europe/Budapest').toISOString()).toBe('2027-07-15T07:30:00.000Z');
+  });
+});

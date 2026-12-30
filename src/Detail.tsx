@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useCtx } from './ctx';
 import { CATS } from './icons';
-import { dist, estimate, fDate, fDist, fHours, fMin, fNum, fPrice, isoDay, LEVEL, loadHours, minutesFor, openOn, hhmm, platforms, reviewsUrl } from './lib';
+import { dist, estimate, fDate, fDist, fHours, fHoursText, fMin, fNum, fPrice, isoDay, LEVEL, loadHours, minutesFor, openOn, hhmm, platforms, reviewsUrl } from './lib';
 import { cuisine, TAGS } from './Explorer';
 import { api, toggle, update, useStore } from './store';
 import { Btn, CatTag, cc, Fee, Missing, Photo, Prose } from './ui';
@@ -15,7 +15,7 @@ export function Detail({ id, fromMap }: { id: string; fromMap: boolean }) {
     <div className="row"><Btn kind="main" icon="plus" onClick={() => plan(p.id)}>Útitervhez</Btn>{p.lat != null && <Btn icon="route" onClick={() => route(p.id)}>Útvonal</Btn>}<Btn icon="heart" active={c.favs.includes(p.id)} onClick={() => toggle('favs', p.id)}>{c.favs.includes(p.id) ? 'Kedvenc' : 'Kedvencekhez'}</Btn><Btn icon="check" active={c.visited.includes(p.id)} onClick={() => toggle('visited', p.id)}>{c.visited.includes(p.id) ? 'Jártam itt' : 'Meglátogattam'}</Btn>{p.lat != null && page !== 'map' && <Btn icon="map" onClick={() => { focus(p.id); go('map'); }}>Térképen</Btn>}</div>
     <dl className="facts wide">
       {food && <R k="Konyha">{p.cuisine.length ? p.cuisine.map(cuisine).join(', ') : <Missing />}</R>}{food && p.tags.some((t) => TAGS[t]) && <R k="Jellemzők">{p.tags.filter((t) => TAGS[t]).map((t) => TAGS[t]).join(', ')}</R>}
-      <R k="Nyitvatartás">{p.hours || p.hoursText ? <>{p.hours && fHours(p.hours)}{iv && <small>{iv.length ? `Ma nyitva: ${iv.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}` : 'Ma zárva'}</small>}{p.hoursText && <small lang="en">Wikivoyage: {p.hoursText}</small>}</> : <Missing />}</R>
+      <R k="Nyitvatartás">{p.hours || p.hoursText ? <>{p.hours && fHours(p.hours)}{iv && <small>{iv.length ? `Ma nyitva: ${iv.map(([a, b]) => `${hhmm(a)}–${hhmm(b)}`).join(', ')}` : 'Ma zárva'}</small>}{p.hoursText && <small>Wikivoyage: {fHoursText(p.hoursText)}</small>}</> : <Missing />}</R>
       {food ? <R k="Árkategória">{p.price ? fPrice(p.price) : p.priceLevel ? LEVEL[p.priceLevel] : <Missing />}</R> : sight || g === 'program' ? <><R k="Belépő">{p.price ? fPrice(p.price) : <Fee p={p} />}{p.priceText && <small lang="en">A forrás szerint: {p.priceText}</small>}</R><R k="Ingyenes látogatás">{p.fee === 'free' ? 'Mindig ingyenes' : p.freeTimes ? <span lang="en">{p.freeTimes}</span> : <Missing />}</R></> : null}
       {(sight || food) && <R k="Foglalás">{p.reservation ? { yes: 'Lehetséges', required: 'Kötelező', recommended: 'Ajánlott', no: 'Nem foglalható' }[p.reservation] ?? p.reservation : <Missing />}</R>}{(sight || p.access) && <R k="Látogatási korlátozás">{p.access ? { private: 'Magánterület', customers: 'Csak vendégeknek', no: 'Nem látogatható' }[p.access] ?? p.access : <Missing />}</R>}
       {g !== 'transport' && <R k="Ajánlott idő"><input className="mini" type="number" min="5" step="5" value={minutesFor(p, c)} aria-label="Ajánlott látogatási idő percben" onChange={(e) => { const v = Number(e.target.value); if (v > 0) update((s) => ({ durations: { ...s.durations, [p.id]: v } })); }} /> perc<small>{c.durations[p.id] ? 'Általad megadva' : 'Tervezési becslés a kategória alapján, átírhatod'}</small></R>}

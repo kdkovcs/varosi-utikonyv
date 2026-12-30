@@ -1,6 +1,10 @@
 import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, Map as M } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+
+// A csomagoló átnevezi a fájlokat, ezért a térkép háttérszálának címét kézzel adjuk meg.
+maplibregl.setWorkerUrl(workerUrl);
 import { useEffect, useRef, useState } from 'react';
 import type { Category, Place } from '../shared/types';
 import { CATS, color, pinSvg } from './icons';
