@@ -94,6 +94,6 @@ export const safeUrl = (u?: string | null): string | null => { if (!u) return nu
 export function airportText(vs: Section[]): string {
   const ps = vs.filter((s) => /^Get in \/ (By )?(plane|air)/i.test(s.path.join(' / '))).flatMap((s) => plain(s.body).split('\n')).filter((x) => x.length > 50);
   const score = (x: string) => (/\b(metro|subway|underground|bus(es)?|trains?|tram|taxis?|shuttle|S-Bahn|U-Bahn)\b/i.test(x) ? 2 : 0) + (/city|cent(re|er)|downtown|minutes/i.test(x) ? 1 : 0) + (parsePrice(x) ? 2 : 0);
-  const rated = ps.map((x, i) => ({ x, i, s: score(x) - (/hours? (out|away)|if no flight|other airports?|budget airlines?|airports are/i.test(x) ? 4 : 0) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const rated = ps.map((x, i) => ({ x, i, s: score(x) - (/hours? (out|away)|if no flight|other airports?|budget airlines?|airports are/i.test(x) ? 9 : 0) })).filter((v) => v.s > -2).sort((a, b) => b.s - a.s || a.i - b.i);
   const good = rated.filter((v) => v.s >= 3); return (good.length ? good : rated.slice(0, 3)).map((v) => v.x).join(' ');
 }
