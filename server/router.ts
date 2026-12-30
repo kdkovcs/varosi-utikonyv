@@ -1,4 +1,4 @@
-import { aiToken } from './ai.js';
+import { aiReady, aiToken } from './ai.js';
 import { check, checkOn } from './check.js';
 import { city, search } from './city.js';
 import { forget, today, UpstreamError } from './http.js';
@@ -19,11 +19,12 @@ export async function handle(req: Request): Promise<Response> {
   const q = () => { const s = p.get('q') ?? ''; if (!/^Q\d{1,10}$/.test(s)) throw new Bad('Hibás városazonosító.'); return s; };
   // Az AI-változat külön URL (hu=1), így az eredeti forrásszöveg gyorsan megjelenhet, a magyar utána érkezik.
   const ai = p.get('hu') === '1' ? aiToken(req) : '';
+  if (ai && !(await aiReady(ai))) return json({ error: 'A magyar szövegkészítés nincs bekapcsolva.' }, 503);
   const data = async (make: (id: string) => Promise<any>) => { const id = q(); if (p.get('refresh') === today()) forget(id); const r = await make(id); return json(r, 200, r?.warnings?.length ? SHORT : DATA); };
   try {
     if (req.method !== 'GET') return json({ error: 'Csak GET kérés engedélyezett.' }, 405);
     switch (route) {
-      case 'config': return json({ transit: transitOn(), ai: Boolean(aiToken(req)), viator: Boolean(process.env.VIATOR_API_KEY), googleRatings: Boolean(process.env.GOOGLE_MAPS_API_KEY) }, 200, SHORT);
+      case 'config': return json({ transit: transitOn(), ai: await aiReady(aiToken(req)), viator: Boolean(process.env.VIATOR_API_KEY), googleRatings: Boolean(process.env.GOOGLE_MAPS_API_KEY) }, 200, SHORT);
       case 'search': return json(await search(text('text', 80)), 200, DATA);
       case 'city': return await data((id) => city(id, ai));
       case 'sights': return await data((id) => sights(id, ai));

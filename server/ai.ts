@@ -13,6 +13,12 @@ async function ask(token: string, system: string, user: string, max = 6000): Pro
   const s: string = r.choices?.[0]?.message?.content ?? ''; const a = s.search(/[[{]/), b = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
   return JSON.parse(s.slice(a, b + 1));
 }
+/** Olcsó próbahívás: az AI Gateway ingyenes kerete csak a Vercel-fiók ellenőrzése után él, addig a felület ne várjon rá. */
+let probe = { at: 0, ok: false };
+export async function aiReady(token: string): Promise<boolean> {
+  if (!token) return false; if (Date.now() - probe.at < (probe.ok ? 36e5 : 3e5)) return probe.ok;
+  probe = { at: Date.now(), ok: await ask(token, 'Csak ezt add vissza: [1]', '[1]', 60).then((x) => Array.isArray(x)).catch((e) => { console.error('AI próba', e.message); return false; }) }; return probe.ok;
+}
 const digits = (s: string) => new Set((s.match(/\d+/g) ?? []).map(Number));
 /** Ha a kimenetben olyan szám van, amely a forrásban nincs, a szöveget eldobjuk. */
 export const grounded = (out: string, src: string) => { const s = digits(src); return [...digits(out)].every((n) => s.has(n)); };

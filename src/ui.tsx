@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Category, Img, Place, Text } from '../shared/types';
 import { CATS, color, Icon, type IconName } from './icons';
+import { useHungarian } from './translate';
 import { getState, load, type Entry, type Key, KEY_LABEL } from './store';
 
 export function Btn({ icon, children, kind = 'plain', onClick, href, active, label, disabled, small }: { icon?: IconName; children?: ReactNode; kind?: 'plain' | 'main' | 'ghost'; onClick?: () => void; href?: string | null; active?: boolean; label?: string; disabled?: boolean; small?: boolean }) {
@@ -15,8 +16,9 @@ export function Photo({ img, cat, alt, big, credit }: { img: Img | null; cat?: C
 }
 export const Missing = ({ children = 'Nincs adat' }: { children?: ReactNode }) => <span className="missing">{children}</span>;
 export function Prose({ t, lines }: { t: Text | null; lines?: number }) {
+  const h = useHungarian(t);
   if (!t) return <p><Missing>Ehhez nem találtam leírást a forrásokban.</Missing></p>;
-  return <div className="prose"><p lang={t.lang} style={lines ? { WebkitLineClamp: lines, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' } : undefined}>{t.text}</p>{!lines && <p className="src">Forrás: <a href={t.url} target="_blank" rel="noopener noreferrer">{t.source}</a>{t.ai && ', gépi magyar szöveg a forrás alapján'}{t.lang !== 'hu' && ', eredeti nyelven'}</p>}</div>;
+  return <div className="prose"><p lang={h.translated ? 'hu' : t.lang} style={lines ? { WebkitLineClamp: lines, display: '-webkit-box', WebkitBoxOrient: 'vertical', overflow: 'hidden' } : undefined}>{h.text}</p>{!lines && <p className="src">Forrás: <a href={t.url} target="_blank" rel="noopener noreferrer">{t.source}</a>{(t.ai || h.translated) && ', gépi magyar szöveg a forrás alapján'}{t.lang !== 'hu' && !h.translated && <>, eredeti nyelven. {h.busy ? 'Fordítás folyamatban…' : h.run ? <button type="button" className="link" onClick={h.run}>Fordítás magyarra</button> : <a href={h.link!} target="_blank" rel="noopener noreferrer">Fordítás magyarra</a>}</>}</p>}</div>;
 }
 export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { id: T; label: string; icon?: IconName; n?: number }[]; label: string }) {
   return <div className="tabs" role="group" aria-label={label}>{items.map((i) => <button key={i.id} type="button" aria-pressed={value === i.id} onClick={() => onChange(i.id)}>{i.icon && <Icon name={i.icon} size={17} />}{i.label}{i.n != null && <em>{i.n}</em>}</button>)}</div>;

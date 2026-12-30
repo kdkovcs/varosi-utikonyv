@@ -69,7 +69,7 @@ async function meta(ids: string[]): Promise<Map<string, Meta>> {
 }
 /** Wikidata-elemek a városban: az ismert látnivalók akkor is megvannak, ha az OpenStreetMap-kiszolgáló épp nem válaszol. */
 const KINDS: [RegExp, Category][] = [[/museum|art gallery|gallery/, 'museum'], [/castle|palace|fort|citadel|city wall|city gate|château|alcazar/, 'castle'], [/church|cathedral|basilica|abbey|monaster|convent|synagogue|mosque|temple|chapel|shrine/, 'church'], [/zoo|aquarium|amusement|theme park|water park/, 'fun'], [/park|garden/, 'park'], [/observation|viewpoint|belvedere/, 'viewpoint'], [/market/, 'market'], [/square|plaza|street|promenade|avenue/, 'square'], [/beach|lake|island|hill|mountain|nature reserve|cave|waterfall/, 'nature'], [/theat|opera|concert|cultural cent|arts cent/, 'culture'], [/bridge|tower|skyscraper|lighthouse|building|architectural structure|library|villa|house|town hall|exchange/, 'architecture'], [/monument|memorial|archaeolog|ruins|statue|fountain|cemetery|triumphal|obelisk|heritage|landmark|attraction|bath/, 'historic']];
-const NOT_SIGHT = /university|school|faculty|hospital|stadium|company|business|organi[sz]ation|airport|railway station|metro station|station|football|club|hotel|airline|bank|newspaper|embassy|prison|district|quarter|neighbo|municipality|human settlement|city|event|battle|bishop|diocese|language|shopping/;
+const NOT_SIGHT = /university|school|faculty|hospital|stadium|company|business|organi[sz]ation|airport|railway station|metro station|station|football|club|hotel|airline|bank|newspaper|embassy|prison|circuit|race track|motorsport|district|quarter|neighbo|municipality|human settlement|city|event|battle|bishop|diocese|language|shopping/;
 async function known(c: Core): Promise<Place[]> {
   const rows = await sparql(`SELECT ?i ?sl (SAMPLE(?c) AS ?co) (SAMPLE(?h) AS ?hu) (SAMPLE(?e) AS ?en) (SAMPLE(?o) AS ?or) (GROUP_CONCAT(DISTINCT ?kl;separator="|") AS ?kinds) WHERE { hint:Query hint:optimizer "None". SERVICE wikibase:around { ?i wdt:P625 ?c. bd:serviceParam wikibase:center "Point(${c.lon} ${c.lat})"^^geo:wktLiteral. bd:serviceParam wikibase:radius "${(c.radius / 1000).toFixed(1)}". } ?i wikibase:sitelinks ?sl. FILTER(?sl>=6) ?i wdt:P31 ?k. ?k rdfs:label ?kl. FILTER(LANG(?kl)="en") OPTIONAL{?i rdfs:label ?h. FILTER(LANG(?h)="hu")} OPTIONAL{?i rdfs:label ?e. FILTER(LANG(?e)="en")} OPTIONAL{?i wdt:P1705 ?o} } GROUP BY ?i ?sl`);
   return rows.flatMap((r) => {
@@ -97,11 +97,13 @@ async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Pr
 }
 /** Hiányos eredményt nem tartunk meg órákig: a következő kérés újra próbálja a kimaradt forrást. */
 const listed = (key: string, make: () => Promise<List>) => cached(key, DAY / 4, make).then((r) => { if (r.warnings.length) forget(key); return r; });
+/** A magyar változat a már összegyűjtött adatból készül, így a külső forrásokat nem kérdezzük le újra. */
+const hungarian = (name: string, base: (q: string) => Promise<List>) => (q: string, ai: string) => (!ai ? base(q) : listed(`${name}:${q}:hu`, async () => { const b = structuredClone(await base(q)); await toHungarian(ai, b.items.map((p) => p.desc)); return b; }));
 export const listings = (c: Core) => (c.voyage ? voyage(c.voyage).then(parseListings).catch(() => [] as Listing[]) : Promise.resolve([] as Listing[]));
 
 export interface List { items: Place[]; warnings: string[] }
 const OSM = 'OpenStreetMap';
-export const sights = (q: string, ai: string) => listed(`sights:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+export const sights = hungarian('sights', (q) => listed(`sights:${q}`, async (): Promise<List> => {
   const c = await core(q); const warnings: string[] = [];
   const [osm, ls, wd] = await Promise.all([overpass(sightsQuery(c.radius, c.lat, c.lon), c.lat, c.lon).catch(() => { warnings.push(OSM); return []; }), listings(c), known(c).catch((e) => { console.error('known', e.message); return [] as Place[]; })]);
   if (!osm.length && !ls.length && !wd.length) throw new UpstreamError(OSM, 504);
@@ -115,11 +117,12 @@ export const sights = (q: string, ai: string) => listed(`sights:${q}:${Boolean(a
   // Kategóriánként is marad elég találat, hogy a templomok és szobrok ne szorítsák ki a többit.
   const keep = new Set(all.slice(0, 170)); const per: Record<string, number> = {}; for (const p of all) { per[p.category] = (per[p.category] ?? 0) + 1; if (per[p.category] <= 14 && rank(p) > 5) keep.add(p); } for (const p of all) if (p.editorial && keep.size < 330) keep.add(p);
   all = await enrich(all.filter((p) => keep.has(p)), m, 220);
-  for (const p of all) if ((p.fame ?? 0) <= 4) p.tags.push('hidden');
-  await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
-});
+  // Az OSM és a Wikivoyage néha ellentmond: ha a forrás konkrét árat ír, a hely nem lehet egyszerűen „ingyenes”.
+  for (const p of all) { if (p.fee === 'free' && p.price) p.fee = 'paid'; p.freeTimes ??= p.fee === 'paid' ? freeTimes(p.priceText) : null; if ((p.fame ?? 0) <= 4) p.tags.push('hidden'); }
+  return { items: all, warnings };
+}));
 const GEN = /^(restaurant|cafe|bar|pub|ristorante|kavehaz|etterem)$/;
-export const food = (q: string, ai: string) => listed(`food:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+export const food = hungarian('food', (q) => listed(`food:${q}`, async (): Promise<List> => {
   const c = await core(q); const warnings: string[] = []; const [osm, ls] = await Promise.all([overpass(foodQuery(Math.min(c.radius, 6000), c.lat, c.lon), c.lat, c.lon).catch(() => { warnings.push(OSM); return []; }), listings(c)]);
   if (!osm.length && !ls.length) throw new UpstreamError(OSM, 504);
   const fromOsm = osm.map((e) => toPlace(e, foodCategory(e.tags ?? {}))).filter((p): p is Place => Boolean(p) && !GEN.test(norm(p!.name)));
@@ -131,9 +134,9 @@ export const food = (q: string, ai: string) => listed(`food:${q}:${Boolean(ai)}`
   all.sort((a, b) => rank(b) - rank(a)); const per: Record<string, number> = {}; const cap: Record<string, number> = { restaurant: 170, cafe: 70, pastry: 45, bakery: 35, streetfood: 45, bar: 40, shop: 5 };
   all = all.filter((p) => (per[p.category] = (per[p.category] ?? 0) + 1) <= (cap[p.category] ?? 30));
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
-  all = await enrich(all, m, 120); await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
-});
-export const shops = (q: string, ai: string) => listed(`shops:${q}:${Boolean(ai)}`, async (): Promise<List> => {
+  all = await enrich(all, m, 120); return { items: all, warnings };
+}));
+export const shops = hungarian('shops', (q) => listed(`shops:${q}`, async (): Promise<List> => {
   const c = await core(q); const warnings: string[] = []; const [osm, ls] = await Promise.all([overpass(shopQuery(Math.min(c.radius, 6000), c.lat, c.lon), c.lat, c.lon).catch(() => { warnings.push(OSM); return []; }), listings(c)]);
   if (!osm.length && !ls.length) throw new UpstreamError(OSM, 504);
   const o = osm.map((e) => toPlace(e, e.tags?.amenity === 'marketplace' ? 'market' : 'shop')).filter((p): p is Place => Boolean(p));
@@ -141,5 +144,5 @@ export const shops = (q: string, ai: string) => listed(`shops:${q}:${Boolean(ai)
   let all = dedupe([...wv, ...o]); const rank = (p: Place) => (p.editorial ? 14 : 0) + (p.tags.some((t) => t.startsWith('craft:')) ? 6 : 0) + (p.category === 'market' ? 5 : 0) + full(p) * 1.5;
   all = all.sort((a, b) => rank(b) - rank(a)).slice(0, 150);
   const m = await meta(all.map((p) => p.wikidata).filter((x): x is string => Boolean(x))).catch(() => new Map<string, Meta>());
-  all = await enrich(all, m, 60); await toHungarian(ai, all.map((p) => p.desc)); return { items: all, warnings };
-});
+  all = await enrich(all, m, 60); return { items: all, warnings };
+}));
