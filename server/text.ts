@@ -36,7 +36,7 @@ export function plain(src: string): string {
   for (let k = 0; k < 4 && s.includes('{{'); k++) {
     s = s.replace(/\{\{([^{}]*)\}\}/g, (_, b: string) => {
       const p = b.split('|').map((x) => x.trim()), n = p[0].toLowerCase();
-      const cur: Record<string, string> = { eur: '€', usd: 'US$', gbp: '£', jpy: '¥', chf: 'CHF ', huf: 'HUF ', czk: 'CZK ', pln: 'PLN ', sek: 'SEK ', dkk: 'DKK ', nok: 'NOK ', try: 'TRY ', ron: 'RON ', aud: 'A$', cad: 'C$' };
+      const cur: Record<string, string> = { '€': '€', '£': '£', '¥': '¥', $: '$', euro: '€', yen: '¥', eur: '€', usd: 'US$', gbp: '£', jpy: '¥', chf: 'CHF ', huf: 'HUF ', czk: 'CZK ', pln: 'PLN ', sek: 'SEK ', dkk: 'DKK ', nok: 'NOK ', try: 'TRY ', ron: 'RON ', aud: 'A$', cad: 'C$' };
       if (cur[n] && p[1]) return cur[n] + p[1];
       if (['km', 'm', 'ft', 'mi', 'mile', 'miles', 'kilometer', 'meter'].includes(n) && p[1]) return `${p[1]} ${n}`;
       if (['convert', 'cvt'].includes(n) && p[2]) return `${p[1]} ${p[2]}`;

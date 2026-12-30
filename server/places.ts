@@ -1,7 +1,7 @@
 import type { Category, Place, Text } from '../shared/types.js';
 import { toHungarian } from './ai.js';
 import { core, type Core } from './city.js';
-import { cached, chunk, distance, forget, pool, today, UpstreamError } from './http.js';
+import { cached, chunk, distance, forget, pool, today, UpstreamError, userAgent } from './http.js';
 import { foodCategory, foodQuery, overpass, shopQuery, sightCategory, sightsQuery, toPlace } from './osm.js';
 import { freeTimes, isFree, norm, parsePrice, plain, safeUrl, sections, templates, trimWords } from './text.js';
 import { fileName, imageOf, images, intros, qid, sparql, voyage, wikiUrl } from './wiki.js';
@@ -59,12 +59,12 @@ export function dedupe(list: Place[]): Place[] {
   }
   return out;
 }
-interface Meta { sl: number; img?: string; hu?: string; huT?: string; enT?: string; web?: string }
+interface Meta { sl: number; img?: string; hu?: string; huT?: string; enT?: string; web?: string; kinds?: string; co?: string }
 async function meta(ids: string[]): Promise<Map<string, Meta>> {
   const m = new Map<string, Meta>();
   await pool(chunk([...new Set(ids)], 350), 2, async (c) => {
-    const rows = await sparql(`SELECT ?i ?sl (SAMPLE(?im) AS ?img) (SAMPLE(?h) AS ?hu) (SAMPLE(?ht) AS ?huT) (SAMPLE(?et) AS ?enT) (SAMPLE(?w) AS ?web) WHERE { VALUES ?i {${c.map((x) => `wd:${x}`).join(' ')}} ?i wikibase:sitelinks ?sl. OPTIONAL{?i wdt:P18 ?im} OPTIONAL{?i rdfs:label ?h FILTER(LANG(?h)="hu")} OPTIONAL{?a schema:about ?i; schema:isPartOf <https://hu.wikipedia.org/>; schema:name ?ht} OPTIONAL{?b schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?et} OPTIONAL{?i wdt:P856 ?w} } GROUP BY ?i ?sl`);
-    for (const r of rows) m.set(qid(r.i), { sl: Number(r.sl), img: r.img, hu: r.hu, huT: r.huT, enT: r.enT, web: r.web });
+    const rows = await sparql(`SELECT ?i ?sl (SAMPLE(?im) AS ?img) (SAMPLE(?h) AS ?hu) (SAMPLE(?ht) AS ?huT) (SAMPLE(?et) AS ?enT) (SAMPLE(?w) AS ?web) (SAMPLE(?c) AS ?co) (GROUP_CONCAT(DISTINCT ?kl;separator="|") AS ?kinds) WHERE { VALUES ?i {${c.map((x) => `wd:${x}`).join(' ')}} ?i wikibase:sitelinks ?sl. OPTIONAL{?i wdt:P18 ?im} OPTIONAL{?i rdfs:label ?h FILTER(LANG(?h)="hu")} OPTIONAL{?a schema:about ?i; schema:isPartOf <https://hu.wikipedia.org/>; schema:name ?ht} OPTIONAL{?b schema:about ?i; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?et} OPTIONAL{?i wdt:P856 ?w} OPTIONAL{?i wdt:P625 ?c} OPTIONAL{?i wdt:P31 ?k. ?k rdfs:label ?kl FILTER(LANG(?kl)="en")} } GROUP BY ?i ?sl`);
+    for (const r of rows) m.set(qid(r.i), { sl: Number(r.sl), img: r.img, hu: r.hu, huT: r.huT, enT: r.enT, web: r.web, kinds: r.kinds, co: r.co });
   }); return m;
 }
 /** Wikidata-elemek a városban: az ismert látnivalók akkor is megvannak, ha az OpenStreetMap-kiszolgáló épp nem válaszol. */
@@ -90,9 +90,17 @@ async function enrich(list: Place[], m: Map<string, Meta>, describe: number): Pr
     const w = p.wikidata ? m.get(p.wikidata) : undefined, file = w?.img ?? p.tags.find((t) => t.startsWith('img:'))?.slice(4);
     const d = (w?.huT && hu.get(w.huT)) || p.desc || (w?.enT && en.get(w.enT)) || null;
     const src = [...p.sources]; if (w) src.push({ name: 'Wikidata', url: `https://www.wikidata.org/wiki/${p.wikidata}` }); if (d && d.source === 'Wikipédia') src.push({ name: 'Wikipédia', url: d.url });
+    // Koordináta és kategória pótlása a Wikidatából, ha a Wikivoyage-bejegyzésben nem volt
+    const pt = p.lat == null ? /Point\(([-\d.]+) ([-\d.]+)\)/.exec(w?.co ?? '') : null, kind = p.category === 'historic' && !p.sources.some((s) => s.name === OSM) ? KINDS.find(([re]) => re.test(w?.kinds ?? ''))?.[1] : undefined;
     const alt = [...p.altNames, ...(w?.hu && w.hu !== p.name ? [w.hu] : [])];
     // A Wikidata-azonosító stabil, így a kedvencek akkor is megmaradnak, ha máskor más forrásból jön a hely.
-    return { ...p, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? w?.web ?? null, altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
+    return { ...p, ...(pt ? { lat: Number(pt[2]), lon: Number(pt[1]) } : {}), category: kind ?? p.category, id: p.wikidata ? `pl-${p.wikidata}` : p.id, fame: w ? w.sl : p.fame, image: imageOf(imgs, file), desc: d ? { ...d } : null, website: p.website ?? safeUrl(w?.web), altNames: [...new Set(w?.hu && w.hu !== p.name ? [w.hu, ...alt] : alt)].slice(0, 5), tags: p.tags.filter((t) => !/^(img|wp):/.test(t)), sources: src.slice(0, 6) };
+  });
+}
+/** A biztosan megszűnt weboldalakat (404, 410, nem létező domain) kivesszük. A robotokat tiltó oldalak (403) maradnak, böngészőben működnek. */
+async function dropDead(list: Place[]) {
+  await pool(list.filter((p) => p.website && !/^https?:\/\/(\d+\.|localhost|\[)/.test(p.website)), 24, async (p) => {
+    try { const r = await fetch(p.website!, { signal: AbortSignal.timeout(4000), headers: { 'User-Agent': userAgent() } }); void r.body?.cancel(); if (r.status === 404 || r.status === 410) p.website = null; } catch (e) { if ((e as any).cause?.code === 'ENOTFOUND') p.website = null; }
   });
 }
 /** Hiányos eredményt nem tartunk meg órákig: a következő kérés újra próbálja a kimaradt forrást. */
@@ -117,6 +125,7 @@ export const sights = hungarian('sights', (q) => listed(`sights:${q}`, async ():
   // Kategóriánként is marad elég találat, hogy a templomok és szobrok ne szorítsák ki a többit.
   const keep = new Set(all.slice(0, 170)); const per: Record<string, number> = {}; for (const p of all) { per[p.category] = (per[p.category] ?? 0) + 1; if (per[p.category] <= 14 && rank(p) > 5) keep.add(p); } for (const p of all) if (p.editorial && keep.size < 330) keep.add(p);
   all = await enrich(all.filter((p) => keep.has(p)), m, 220);
+  await dropDead(all.slice(0, 90));
   // Az OSM és a Wikivoyage néha ellentmond: ha a forrás konkrét árat ír, a hely nem lehet egyszerűen „ingyenes”.
   for (const p of all) { if (p.fee === 'free' && p.price) p.fee = 'paid'; p.freeTimes ??= p.fee === 'paid' ? freeTimes(p.priceText) : null; if ((p.fame ?? 0) <= 4) p.tags.push('hidden'); }
   return { items: all, warnings };

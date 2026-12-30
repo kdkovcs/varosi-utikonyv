@@ -11,7 +11,7 @@ export async function search(q: string): Promise<CityHit[]> {
   const ids = [...new Set([...hu, ...en].map((x) => x.id))]; if (!ids.length) return [];
   const es = await entities(ids, 'labels|descriptions|claims|sitelinks');
   // Település: van koordinátája, országa és lakosságszáma, és nem ország vagy nagyobb közigazgatási egység.
-  const ok = ids.map((i) => es[i]).filter((e) => e && claims(e, 'P625')[0] && claims(e, 'P17')[0] && claims(e, 'P1082')[0] && !claims(e, 'P31').some((c) => NOT_CITY.has(c.id)) && !/\b(province|region|county|state of|autonomous community|department|district of|megye|tartomány|közösség|régió)\b/i.test(e.descriptions?.en?.value?.split(/ in | of /)[0] ?? ''));
+  const ok = ids.map((i) => es[i]).filter((e) => e && claims(e, 'P625')[0] && claims(e, 'P17')[0] && claims(e, 'P1082')[0] && !claims(e, 'P31').some((c) => NOT_CITY.has(c.id)) && !/\b(province|region|county|state of|autonomous community|department|district of|megye|tartomány|közösség|régió|prefecture|administrative|raion|oblast|voivodeship|canton|borough|neighbou?rhood)\b/i.test(e.descriptions?.en?.value?.split(/ in | of /)[0] ?? '') && !/(prefektúra|járás|megye|kerület|régió|tartomány|vármegye)$/i.test(label(e)) && !/közigazgatási egység|egyik kerülete/i.test(e.descriptions?.hu?.value ?? ''));
   const co = await entities(ok.map((e) => claims(e, 'P17')[0].id), 'labels');
   const pop = (e: any) => Number(claims(e, 'P1082').at(-1)?.amount ?? 0);
   const score = (e: any) => Object.keys(e.sitelinks ?? {}).length + Math.log10(pop(e) + 1) * 12;
